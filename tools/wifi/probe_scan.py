@@ -157,7 +157,7 @@ class ProbeScan(NavigationMixin):
             self._render_detail(c, img, _t)
         else:
             # Flip to the frozen list the moment the sweep's time is up.
-            if self._scan.tick():
+            if self._scan.tick(len(self._probes)):
                 self._freeze()
             if self._scan.scanning:
                 self._render_scanning(c, img, _t)

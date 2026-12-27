@@ -164,7 +164,7 @@ class BeaconMonitor:
         draw_tool_header(c, img, tr('BEACON MONITOR'), title_color=_t.accent, bg_color=_t.status_bg)
 
         # Flip to the results list the moment the sweep's time is up.
-        if self._scan.tick():
+        if self._scan.tick(len(self._beacons)):
             self._freeze_results()
 
         status_color = INFO if self._scan.scanning else _t.muted

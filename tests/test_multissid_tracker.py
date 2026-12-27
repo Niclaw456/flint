@@ -306,7 +306,7 @@ def test_scan_phase_freeze_builds_list_and_rescan(tool, ctx, monkeypatch):
     tool._on_probe("AA:BB:CC:DD:EE:01", "NetA", -60)
     tool._on_probe("AA:BB:CC:DD:EE:02", "NetB", -50)
     assert not tool._list_screen._items     # nothing rebuilt mid-sweep (no lag)
-    tool._scan._deadline = 0.0
+    tool._scan._start = time.monotonic() - 1000   # force the sweep past its cap
     img = Image.new("RGB", (320, 170))
     c = ScaledDraw(img)
     tool.render(c, img)                      # tick -> freeze

@@ -908,3 +908,17 @@ MAC Tracker is deliberately left for a later pass: per the user it should scan �
 list → pick one AP → track that one live (a different flow from freeze-to-list).
 Covered by `tests/test_scan_phase.py` and the scan-phase cases added to each
 tool's test file.
+
+### Follow-up (0.0.95): adaptive scan window
+
+The fixed 8s ScanPhase window could end before the channel hop had visited every
+channel, so a sweep sometimes missed networks (reported on hardware). ScanPhase
+is now adaptive: `tick(found_count)` keeps the sweep running while the result
+count climbs and ends it only once the count has been steady for
+`quiet_period_s` (past `min_duration_s`), or at a `max_duration_s` safety cap —
+whichever comes first. The quiet period (8s) comfortably exceeds one full 2.4GHz
+channel pass so it won't stop mid-pass just before a channel that has a network.
+The four tools pass their live count into tick() (len of beacons / probes /
+aps). The scanning progress bar now reflects "settling" (fills during quiet,
+dips when a new result resets the quiet timer) rather than a fixed countdown.
+OK/Skip still ends early. Covered by the rewritten `tests/test_scan_phase.py`.

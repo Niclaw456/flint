@@ -201,7 +201,7 @@ def test_tick_at_deadline_freezes(tool, ctx, monkeypatch):
     tool.on_key(ctx, "OK")
     with tool._lock:
         tool._probes["AA:BB:CC:DD:EE:01"] = {"NetA"}
-    tool._scan._deadline = 0.0
+    tool._scan._start = time.monotonic() - 1000   # force the sweep past its cap
     img = Image.new("RGB", (320, 170))
     c = ScaledDraw(img)
     tool.render(c, img)

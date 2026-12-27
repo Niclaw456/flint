@@ -495,7 +495,7 @@ def test_ok_during_scan_freezes_networks(tool, ctx):
 def test_tick_at_deadline_freezes_networks(tool, ctx):
     tool.init(ctx)
     tool._aps = {"AA:BB:CC:DD:EE:01": {"essid": "N1", "channel": 1, "encryption": "WPA2", "power": -50}}
-    tool._scan._deadline = 0.0
+    tool._scan._start = time.monotonic() - 1000   # force the sweep past its cap
     img = Image.new("RGB", (320, 170))
     c = ScaledDraw(img)
     tool.render(c, img)

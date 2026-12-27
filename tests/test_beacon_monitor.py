@@ -230,7 +230,7 @@ def test_tick_at_deadline_freezes(tool, ctx, monkeypatch):
     tool.init(ctx)
     _drain_gate(tool)
     tool._beacons = [{"ssid": "N", "bssid": "AA:AA:AA:AA:AA:AA", "channel": 1, "rssi": -50}]
-    tool._scan._deadline = 0.0   # force the sweep timer to be up
+    tool._scan._start = time.monotonic() - 1000   # force the sweep past its cap
     img = Image.new("RGB", (320, 170))
     c = ScaledDraw(img)
     tool.render(c, img)          # render's tick() should flip to results

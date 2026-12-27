@@ -6,6 +6,13 @@ See [docs/releasing.md](docs/releasing.md) for how to generate entries.
 
 ---
 
+## [0.0.95] - 2026-12-28
+
+### Wi-Fi
+- **Improved:** The scan sweep now runs until it has actually found everything, instead of stopping after a fixed few seconds. It keeps scanning as long as new networks keep turning up and only finishes once nothing new has appeared for a while (with a safety cap so it can't run forever) — so a quick sweep no longer misses networks on channels the hop hadn't reached yet. The progress bar now shows this: it fills as the scan "settles" and dips back whenever a new network is found. **OK** still skips to the results early. Applies to Beacon Monitor, Probe Scan, Multi-SSID Tracker and Device Finder.
+
+---
+
 ## [0.0.94] - 2026-12-28
 
 ### Wi-Fi

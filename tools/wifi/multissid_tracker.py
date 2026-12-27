@@ -155,7 +155,7 @@ class MultiSSIDTracker(NavigationMixin):
         if self.current_view == "detail":
             self._render_detail(c, img, _t)
         else:
-            if self._scan.tick():
+            if self._scan.tick(len(self._probes)):
                 self._freeze()
             if self._scan.scanning:
                 self._render_scanning(c, img, _t)

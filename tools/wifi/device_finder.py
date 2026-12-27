@@ -411,7 +411,7 @@ class DeviceFinder(NavigationMixin):
         content_h = h - content_top - _ACTION_BAR_BOTTOM_OFFSET
 
         # Freeze the networks list the moment the sweep's time is up.
-        if self.current_view == "networks" and self._scan.tick():
+        if self.current_view == "networks" and self._scan.tick(len(self._aps)):
             self._freeze_networks()
 
         if self.current_view == "networks":
