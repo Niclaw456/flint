@@ -40,6 +40,9 @@ class MockWifiHAL(WifiPort):
         self._c5_channel: int = 1
         self._c5_deauth_running: bool = False
         self._c5_deauth_started_at: float = 0.0
+        self._c5_beacon_running: bool = False
+        self._c5_beacon_started_at: float = 0.0
+        self._c5_beacon_names: "list[str]" = []
         self._c5_link_mode: str = "usb"  # last link= passed to c5_connect()
 
     def scan(self) -> list[dict]:
@@ -294,6 +297,7 @@ class MockWifiHAL(WifiPort):
     def c5_disconnect(self) -> None:
         self._c5_connected = False
         self._c5_deauth_running = False
+        self._c5_beacon_running = False
         self._c5_link_mode = "usb"
 
     def c5_set_channel(self, channel: int) -> None:
@@ -324,3 +328,30 @@ class MockWifiHAL(WifiPort):
 
     def c5_stop_deauth(self) -> None:
         self._c5_deauth_running = False
+
+    def c5_start_beacon_spam(self, ssids: "list[str]") -> None:
+        if not self._c5_connected:
+            raise FlintHWUnavailableError("C5 slave not connected — connect it before starting beacon spam")
+        if self._c5_beacon_running:
+            raise FlintHWUnavailableError("beacon spam is already running — stop it first")
+        names = [str(s).strip() for s in ssids if str(s).strip()]
+        if not names:
+            raise FlintHWUnavailableError("beacon spam needs at least one SSID name")
+        self._c5_beacon_names = names[:64]
+        self._c5_beacon_running = True
+        self._c5_beacon_started_at = time.monotonic()
+
+    def c5_beacon_count(self) -> "int | None":
+        if not self._c5_beacon_running:
+            return None
+        # Mirrors the firmware's pacing (one beacon roughly every 3ms, see
+        # the loop() BSPAM service in c5-slave/src/main.cpp) and its
+        # once-a-second heartbeat granularity, so a polling tool sees a count
+        # that climbs like a real one rather than a static placeholder.
+        elapsed = time.monotonic() - self._c5_beacon_started_at
+        if elapsed < 1.0:
+            return None  # first heartbeat hasn't "arrived" yet
+        return int(elapsed * 300)
+
+    def c5_stop_beacon_spam(self) -> None:
+        self._c5_beacon_running = False

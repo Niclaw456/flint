@@ -1201,6 +1201,25 @@ class RealWifiHAL(WifiPort):
         if not reply.startswith("OK"):
             raise FlintHWUnavailableError(f"C5 slave rejected STOP: {reply}")
 
+    def c5_start_beacon_spam(self, ssids: "list[str]") -> None:
+        # The slave builds and transmits the beacons itself (see cmd_bspam() in
+        # c5-slave/src/main.cpp) — this just hands it the SSID list. Runs until
+        # c5_stop_beacon_spam() (or any STOP) arrives.
+        link = self._c5_require_link()
+        link.start_beacon_spam(ssids)
+
+    def c5_beacon_count(self) -> "int | None":
+        link = self._c5_require_link()
+        return link.latest_beacon_count()
+
+    def c5_stop_beacon_spam(self) -> None:
+        # STOP cancels whatever continuous op is running on the slave (deauth or
+        # beacon spam), so this shares the firmware verb with c5_stop_deauth().
+        link = self._c5_require_link()
+        reply = link.command("STOP")
+        if not reply.startswith("OK"):
+            raise FlintHWUnavailableError(f"C5 slave rejected STOP: {reply}")
+
     def _c5_require_link(self) -> C5Link:
         with self._c5_lock:
             if self._c5 is None:

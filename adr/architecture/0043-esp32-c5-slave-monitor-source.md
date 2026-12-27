@@ -859,3 +859,31 @@ wait early; **Rescan** re-runs the sweep. This is the reference pattern for the
 broader "scan → animation → list" rework of the live Wi-Fi scan tools (Device
 Finder, Beacon Monitor, Probe Scan, MAC Tracker, Multi-SSID), to be rolled out
 one tool at a time so each stays verifiable on hardware.
+
+### Follow-up (0.0.93): C5 beacon spam (BSPAM), ported from Cardlab-v2
+
+0.0.92 gated Beacon Spam to a real dongle because its mdk4 path can't drive the
+serial C5. That was the stopgap; the real fix is to have the C5 beacon in its
+own firmware, exactly as Nico's Cardlab-v2 C5 slave already does (`BSPAM5` in
+`c5_slave/c5_slave.ino`). Replicated here:
+
+- **Firmware (FW v4):** new `BSPAM <count>` command. The slave replies
+  `OK BSPAM READY`, reads the next `<count>` lines as SSID names (each gets a
+  random locally-administered BSSID), then injects a beacon per SSID round-robin
+  across 2.4GHz channels {1,6,11}, hopping every 400ms, reporting `BEACON <n>`
+  ~1/s, until `STOP`. `build_beacon()` mirrors Cardlab's `buildBeacon5()`.
+  Cardlab's version was 5GHz-only (it ran alongside the Cardputer's own 2.4GHz
+  radio); here the C5 is the only radio, so it spams 2.4GHz.
+- **Link (`_c5_link.py`):** `start_beacon_spam(ssids)` sends BSPAM, streams the
+  names (no per-name reply), waits for `OK BSPAM GO`; `BEACON <n>` is routed to
+  a latest-value slot like the DEAUTH heartbeat (`_is_beacon_heartbeat`).
+- **HAL:** `wifi_c5_start_beacon_spam` / `wifi_c5_beacon_count` /
+  `wifi_c5_stop_beacon_spam` (base, composite, ports, real, mock).
+- **Tool (`beacon_spam.py`):** dropped the dongle-only `MonitorGate` for the
+  per-source `MonitorSourceGate`; worker routes c5 → firmware BSPAM,
+  dongle → mdk4, onboard → unsupported (mirrors wifi_deauth). SSID list is
+  shared between the two paths (`_build_ssid_names`).
+
+Covered by `tests/test_hal_c5_beacon_spam.py` and the c5/onboard cases in
+`tests/test_beacon_spam_tool.py`. Not yet verified on hardware — the firmware
+needs flashing (FW v4).

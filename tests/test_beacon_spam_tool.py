@@ -418,3 +418,81 @@ def test_not_blocked_when_dongle_present(tool, ctx):
         time.sleep(0.01)
     assert tool._gate.blocked is False
     tool.deinit(ctx)
+
+
+# ---------------------------------------------------------------------------
+# Monitor-source routing: dongle -> mdk4, c5 -> firmware BSPAM, onboard -> no.
+# Mirrors wifi_deauth's source handling (MonitorSourceGate + per-source path).
+# ---------------------------------------------------------------------------
+
+def _set_monitor_source(tmp_path, monkeypatch, source: str) -> None:
+    from flint.core.prefs import Prefs, PrefsStore
+    monkeypatch.setattr(PrefsStore, "_path", lambda: tmp_path / "prefs.json")
+    PrefsStore.save(Prefs(monitor_source=source))
+
+
+def test_uses_monitor_source_gate(tool):
+    from flint.ui.monitor_source_gate import MonitorSourceGate
+    assert isinstance(tool._gate, MonitorSourceGate)
+
+
+def test_c5_source_uses_firmware_beacon_spam(tool, ctx, tmp_path, monkeypatch):
+    """The c5 path hands the SSID list to the slave's own BSPAM firmware
+    (wifi_c5_start_beacon_spam / wifi_c5_beacon_count / wifi_c5_stop_beacon_spam)
+    instead of spawning mdk4."""
+    _set_monitor_source(tmp_path, monkeypatch, "c5")
+    monkeypatch.setattr("tools.wifi.beacon_spam.time.sleep", lambda s: None)
+    tool.init(ctx)
+    tool.on_key(ctx, "OK")  # dismiss warning -> CONFIG (builds the c5 param screen)
+    assert tool._source == "c5"
+    tool._ctx = ctx
+    tool._running = True
+
+    counts = [None, 10, 42]
+    def fake_count():
+        if counts:
+            return counts.pop(0)
+        tool._running = False   # end the poll loop
+        return 42
+
+    with unittest.mock.patch.object(ctx.hal, "wifi_c5_start_beacon_spam") as start_mock, \
+         unittest.mock.patch.object(ctx.hal, "wifi_c5_beacon_count", side_effect=fake_count), \
+         unittest.mock.patch.object(ctx.hal, "wifi_c5_stop_beacon_spam") as stop_mock:
+        tool._attack_worker()
+
+    start_mock.assert_called_once()
+    names = start_mock.call_args[0][0]
+    assert isinstance(names, list) and len(names) > 0  # the SSID list was sent
+    assert tool._beacons == 42                         # heartbeat flowed to the counter
+    stop_mock.assert_called()
+    assert not tool._running
+    tool.deinit(ctx)
+
+
+def test_onboard_source_shows_unsupported_and_does_not_run(tool, ctx, tmp_path, monkeypatch):
+    _set_monitor_source(tmp_path, monkeypatch, "onboard")
+    tool.init(ctx)
+    assert tool._source == "onboard"
+    # BACK exits; any other key is swallowed (no warning/config flow).
+    assert tool.on_key(ctx, "OK") is None
+    assert tool.on_key(ctx, "BACK") == "BACK"
+    tool.deinit(ctx)
+
+
+def test_onboard_source_worker_refuses(tool, ctx, tmp_path, monkeypatch):
+    _set_monitor_source(tmp_path, monkeypatch, "onboard")
+    tool.init(ctx)
+    tool._enter_config(ctx)   # give the worker a param screen to find
+    tool._ctx = ctx
+    tool._running = True
+    tool._attack_worker()
+    assert tool._error is not None and "onboard" in tool._error.lower()
+    assert not tool._running
+    tool.deinit(ctx)
+
+
+def test_build_ssid_names_modes(tool):
+    assert len(tool._build_ssid_names("funny")) > 0
+    assert len(tool._build_ssid_names("rickroll")) > 0
+    rnd = tool._build_ssid_names("random")
+    assert len(rnd) == 30 and all(n for n in rnd)

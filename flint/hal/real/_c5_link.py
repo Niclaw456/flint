@@ -21,6 +21,10 @@ from flint.core.errors import FlintHWUnavailableError
 
 _BAUD = 921600
 _COMMAND_TIMEOUT_S = 3.0
+# After the SSID names are streamed, the firmware replies "OK BSPAM GO <n>"
+# once they're all in. Allow a little longer than a normal command: a big list
+# takes a moment to send and ingest over the serial link.
+_BSPAM_GO_TIMEOUT_S = 5.0
 
 # Handshake is retried, not one-shot: on the ESP32-C5's USB-Serial/JTAG CDC
 # the very first PING right after the port is (re)opened can be dropped,
@@ -106,6 +110,11 @@ class C5Link:
         # here needs a queue of every tick, just the most recent count.
         self._deauth_lock = threading.Lock()
         self._deauth_count: "int | None" = None
+        # Beacon spam reports an unsolicited "BEACON <n>" running-total line the
+        # same way DEAUTH does; it gets the same latest-value-slot treatment so
+        # it never pollutes _replies. (See _is_beacon_heartbeat below.)
+        self._beacon_lock = threading.Lock()
+        self._beacon_count: "int | None" = None
         self._stop = threading.Event()
         self._reader = threading.Thread(target=self._read_loop, daemon=True)
         self._reader.start()
@@ -249,6 +258,55 @@ class C5Link:
         with self._deauth_lock:
             return self._deauth_count
 
+    # -- beacon spam --------------------------------------------------------
+
+    def reset_beacon_count(self) -> None:
+        """Clear any stale BEACON heartbeat before starting a new spam run."""
+        with self._beacon_lock:
+            self._beacon_count = None
+
+    def latest_beacon_count(self) -> "int | None":
+        """Most recent BEACON running-total, or None if none has arrived yet."""
+        with self._beacon_lock:
+            return self._beacon_count
+
+    def start_beacon_spam(self, ssids: "list[str]") -> None:
+        """Run beacon spam on the C5: "BSPAM <count>", then stream the SSID
+        names (one per line), then wait for the firmware's "OK BSPAM GO <n>".
+
+        The firmware sends no per-name reply — only "OK BSPAM READY" up front
+        and "OK BSPAM GO <n>" once every expected name is in — so the names are
+        written straight to the port and the GO line is read from the reply
+        queue afterwards. Raises FlintHWUnavailableError if the firmware
+        rejects the command or never confirms the start."""
+        names = _clean_bspam_names(ssids)
+        if not names:
+            raise FlintHWUnavailableError("beacon spam needs at least one SSID name")
+        self.reset_beacon_count()
+        reply = self.command(f"BSPAM {len(names)}")
+        if not reply.startswith("OK BSPAM READY"):
+            raise FlintHWUnavailableError(f"C5 slave rejected BSPAM: {reply}")
+        for name in names:
+            self._write_line(name)
+        try:
+            go = self._replies.get(timeout=_BSPAM_GO_TIMEOUT_S)
+        except queue.Empty:
+            raise FlintHWUnavailableError(
+                "C5 slave did not confirm beacon spam start (no OK BSPAM GO)"
+            ) from None
+        if not go.startswith("OK BSPAM GO"):
+            raise FlintHWUnavailableError(f"C5 slave did not start beacon spam: {go}")
+
+    def _write_line(self, line: str) -> None:
+        """Write one line to the port with no reply wait (used for the BSPAM
+        SSID stream, which the firmware answers only once at the end)."""
+        try:
+            self._serial.write((line.strip() + "\n").encode("ascii", errors="replace"))
+        except Exception as exc:
+            raise FlintHWUnavailableError(
+                f"write to {self.port_name} failed: {exc}"
+            ) from exc
+
     # -- internals --------------------------------------------------------
 
     def _read_loop(self) -> None:
@@ -278,6 +336,9 @@ class C5Link:
                 elif _is_deauth_heartbeat(line):
                     with self._deauth_lock:
                         self._deauth_count = int(line.split(" ", 1)[1])
+                elif _is_beacon_heartbeat(line):
+                    with self._beacon_lock:
+                        self._beacon_count = int(line.split(" ", 1)[1])
                 else:
                     self._replies.put(line)
 
@@ -290,6 +351,33 @@ def _is_deauth_heartbeat(line: str) -> bool:
     if not line.startswith("DEAUTH "):
         return False
     return line[len("DEAUTH "):].strip().isdigit()
+
+
+def _is_beacon_heartbeat(line: str) -> bool:
+    """True for an unsolicited "BEACON <n>" running-total line (digits only
+    after the space) from a running beacon spam — but NOT for "OK BSPAM ..."
+    replies, which are direct answers to a command and must go to _replies."""
+    if not line.startswith("BEACON "):
+        return False
+    return line[len("BEACON "):].strip().isdigit()
+
+
+# SSIDs are at most 32 bytes and can't contain a newline (the wire protocol is
+# line-based). Drop blanks, strip CR/LF, and truncate; the firmware also caps
+# at MAX_BSPAM_NAMES, so keep the list within that.
+_MAX_BSPAM_NAMES = 64
+
+
+def _clean_bspam_names(ssids: "list[str]") -> "list[str]":
+    out: "list[str]" = []
+    for raw in ssids:
+        name = str(raw).replace("\r", "").replace("\n", "").strip()
+        if not name:
+            continue
+        out.append(name[:32])
+        if len(out) >= _MAX_BSPAM_NAMES:
+            break
+    return out
 
 
 def _parse_pkt_line(line: str) -> "dict | None":

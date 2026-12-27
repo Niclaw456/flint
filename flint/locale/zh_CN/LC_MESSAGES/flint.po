@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flint VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-27 23:29+0800\n"
+"POT-Creation-Date: 2026-12-27 23:56+0800\n"
 "PO-Revision-Date: 2026-12-16 11:01-0300\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_Hans_CN\n"
@@ -5808,6 +5808,9 @@ msgstr "已选择应用，但未读到 PAN"
 
 msgid "back to its stock firmware, then"
 msgstr "恢复到原厂固件，然后"
+
+msgid "beacon frames on this chip."
+msgstr "此芯片上的 beacon 帧。"
 
 msgid "bluetoothctl command to run"
 msgstr "要运行的 bluetoothctl 命令"

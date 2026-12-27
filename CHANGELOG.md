@@ -6,6 +6,14 @@ See [docs/releasing.md](docs/releasing.md) for how to generate entries.
 
 ---
 
+## [0.0.93] - 2026-12-27
+
+### Wi-Fi
+- **New:** Beacon Spam now works over the ESP32-C5 slave, not just a USB dongle. The C5's own firmware crafts and broadcasts the fake-network beacons itself (hopping across the 2.4GHz channels), the same way it already handles continuous deauth — so with the C5 as your monitor source you get a live "beacons sent" counter and Start/Stop, with no dongle needed. This is ported from the beacon-spam command in your Cardlab-v2 C5 slave. (Requires the updated C5 firmware, FW v4.)
+- **Changed:** Beacon Spam now routes by monitor source like the other attack tools: **ESP32-C5 Slave** → runs on the C5; **USB Dongle** → runs mdk4 as before; **Onboard** → shown as unsupported (this chip's built-in Wi-Fi can't inject), pointing you to Settings instead of failing with a confusing error.
+
+---
+
 ## [0.0.92] - 2026-12-27
 
 ### Wi-Fi

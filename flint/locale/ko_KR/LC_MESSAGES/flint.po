@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flint VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-27 23:29+0800\n"
+"POT-Creation-Date: 2026-12-27 23:56+0800\n"
 "PO-Revision-Date: 2026-12-16 11:01-0300\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ko_KR\n"
@@ -5830,6 +5830,9 @@ msgstr "앱이 선택되었지만 PAN을 읽지 못함"
 
 msgid "back to its stock firmware, then"
 msgstr "정품 펌웨어로 되돌린 뒤"
+
+msgid "beacon frames on this chip."
+msgstr "비콘 프레임을 보낼 수 없습니다."
 
 msgid "bluetoothctl command to run"
 msgstr "실행할 bluetoothctl 명령"

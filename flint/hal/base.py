@@ -394,6 +394,32 @@ class FlintHAL(ABC):
         wifi_c5_start_deauth(). Safe to call even if none is running."""
         ...
 
+    @abstractmethod
+    def wifi_c5_start_beacon_spam(self, ssids: "list[str]") -> None:
+        """Start beacon spam on the ESP32-C5 slave: it crafts and transmits a
+        fake-network beacon for each SSID in `ssids` (each with its own random
+        BSSID), hopping across the 2.4GHz channels, until wifi_c5_stop_beacon_spam()
+        (or wifi_c5_disconnect()) ends it. The slave's firmware does the
+        sending, not this process (see cmd_bspam() in c5-slave/src/main.cpp).
+
+        Raises FlintHWUnavailableError if the slave rejects the command (e.g.
+        another transmit op is already running) or never confirms the start.
+        """
+        ...
+
+    @abstractmethod
+    def wifi_c5_beacon_count(self) -> "int | None":
+        """Latest running total of beacons sent by the spam started with
+        wifi_c5_start_beacon_spam(), or None if it hasn't reported one yet
+        (the slave heartbeats about once a second, not instantly)."""
+        ...
+
+    @abstractmethod
+    def wifi_c5_stop_beacon_spam(self) -> None:
+        """Stop beacon spam started with wifi_c5_start_beacon_spam(). Safe to
+        call even if none is running."""
+        ...
+
     # Bluetooth
     @abstractmethod
     def bt_scan(self) -> list[dict]: ...
