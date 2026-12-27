@@ -782,3 +782,31 @@ Grove remains unverified: the current firmware routes `Serial` to USB
 (`ARDUINO_USB_CDC_ON_BOOT=1` + `ARDUINO_USB_MODE=1` on the single-USB board),
 so it cannot also answer on the Grove UART pins without a dual-serial firmware
 build — out of scope for these host-side fixes.
+
+### Follow-up (0.0.89): opening the port reset the chip
+
+After 0.0.88 the handshake retry was not enough: the Settings readiness check
+reported the C5 as "detected", but every capture tool then failed with "no C5
+slave answered", and the board's LED blinked off on each failed attempt. Root
+cause: pyserial opens a port with DTR/RTS asserted by default, and on the
+ESP32-C5's USB-Serial/JTAG controller asserting those lines resets the chip
+(the same mechanism esptool uses to enter the bootloader). flint opens the port
+twice in quick succession — `wifi_c5_ready()` opens+closes it, then
+`wifi_c5_connect()` reopens it — so the reopen reset the board and the
+handshake hit a rebooting chip. `_c5_link._open_port()` now creates the port
+unopened, sets `dtr=False`/`rts=False`, then opens, so flint never resets the
+C5 by talking to it. Covered by `tests/test_hal_real_wifi_c5_handshake.py::
+test_open_port_does_not_assert_dtr_rts`. A short post-open settle
+(`_POST_OPEN_SETTLE_S`) was added alongside the existing handshake retry.
+
+### Follow-up (0.0.89): Deauth AP picker
+
+`wifi_deauth` gained a "Scan" action on its setup screen that opens a picker
+(the `SCAN` view) listing nearby APs from a short beacon sweep over the
+configured monitor source — the same beacon-capture path Device Finder and
+Beacon Monitor already use over the C5 — and fills in the target BSSID on
+select, so the user no longer types the AP MAC. The scan is continuous (the
+list updates live) and its monitor session is torn down before the attack
+runs. The client picker was deliberately not built: a per-AP station list over
+the C5 does not exist yet (the dongle path uses airodump-ng's CSV), and the
+broadcast-to-all-clients default covers the common case.

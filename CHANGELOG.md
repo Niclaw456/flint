@@ -6,6 +6,14 @@ See [docs/releasing.md](docs/releasing.md) for how to generate entries.
 
 ---
 
+## [0.0.89] - 2026-12-27
+
+### Wi-Fi
+- **Fixed:** The ESP32-C5 slave now stays reliably detected when you move between Wi-Fi tools. Opening the board's USB port no longer resets the board — previously the readiness check and a capture tool opening the port back-to-back would reboot the C5 mid-connection, so Settings showed it as detected but tools then failed with "no C5 slave answered" (and the board's LED blinked off).
+- **New:** Deauth can now scan for the target network and let you pick it from a list, so you no longer have to type the access point's MAC address by hand. Press the Scan action on the Deauth setup screen, choose a network, and its address is filled in for you.
+
+---
+
 ## [0.0.88] - 2026-12-27
 
 ### Wi-Fi

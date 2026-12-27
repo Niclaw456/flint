@@ -34,6 +34,8 @@ _COMMAND_TIMEOUT_S = 3.0
 _HANDSHAKE_ATTEMPTS = 4
 _HANDSHAKE_PING_TIMEOUT_S = 1.0
 _HANDSHAKE_RETRY_DELAY_S = 0.25
+# Let the chip settle after the port is opened before the first PING.
+_POST_OPEN_SETTLE_S = 0.15
 
 # Tried in order when no port is configured explicitly. USB-CDC ACM
 # (most ESP32-C5 boards) shows up as ttyACM*; a handful of boards' USB
@@ -46,6 +48,38 @@ def _candidate_ports() -> list[str]:
     for pattern in _CANDIDATE_PORT_GLOBS:
         ports.extend(sorted(glob.glob(pattern)))
     return ports
+
+
+def _open_port(serial_mod, port: str):
+    """Open the serial port WITHOUT resetting the ESP32-C5.
+
+    The C5's USB-Serial/JTAG controller resets the chip whenever the serial
+    control lines DTR/RTS are asserted — that is exactly how esptool drops the
+    chip into its bootloader. flint opens this port more than once in quick
+    succession: a readiness probe (wifi_c5_ready) opens and closes it, then the
+    capture tool reopens it a moment later (wifi_c5_connect). With pyserial's
+    default (DTR/RTS asserted on open) every reopen reset the board — so the
+    reopen's handshake hit a chip that was still rebooting and failed with
+    "no C5 slave answered", and the board's LED blinked off each time
+    (hardware-confirmed 2026-12-27 on a Seeed XIAO ESP32-C5: the Settings
+    readiness check showed "detected", but every capture tool then errored).
+
+    Setting dtr/rts False on the *unopened* port makes them be applied at open
+    with no asserting pulse, so opening never resets the chip.
+    """
+    ser = serial_mod.Serial()
+    ser.port = port
+    ser.baudrate = _BAUD
+    ser.timeout = 0.2
+    try:
+        ser.dtr = False
+        ser.rts = False
+    except (OSError, ValueError):
+        # A platform (or a mock) that can't set these before open: fall back
+        # to a default open rather than failing to connect at all.
+        pass
+    ser.open()
+    return ser
 
 
 class C5Link:
@@ -94,7 +128,7 @@ class C5Link:
         last_error: "Exception | None" = None
         for candidate in ports:
             try:
-                ser = serial.Serial(candidate, _BAUD, timeout=0.2)
+                ser = _open_port(serial, candidate)
             except Exception as exc:  # port busy, permissions, unplugged mid-scan, ...
                 last_error = exc
                 continue
@@ -123,6 +157,7 @@ class C5Link:
         # of — the reply to the next real command (e.g. c5_connect's
         # "SNIFF 1"); a successful handshake drains once more after a brief
         # settle for the same reason.
+        time.sleep(_POST_OPEN_SETTLE_S)  # let the CDC port settle after open
         last_detail = "no reply from C5 slave"
         for attempt in range(_HANDSHAKE_ATTEMPTS):
             self._drain_replies()

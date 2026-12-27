@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flint VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-27 18:53+0800\n"
+"POT-Creation-Date: 2026-12-27 21:35+0800\n"
 "PO-Revision-Date: 2026-12-16 11:01-0300\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ko_KR\n"
@@ -3702,6 +3702,9 @@ msgstr "PCAP 출력"
 msgid "PHONE"
 msgstr "전화"
 
+msgid "PICK TARGET AP"
+msgstr "대상 AP 선택"
+
 msgid "PID"
 msgstr "PID"
 
@@ -5604,6 +5607,9 @@ msgstr "업데이트"
 
 msgid "Updating radio..."
 msgstr "무선 업데이트 중..."
+
+msgid "Use"
+msgstr "사용"
 
 msgid "Use Port 137"
 msgstr "137 포트 사용"

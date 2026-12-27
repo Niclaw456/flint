@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flint VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-27 18:53+0800\n"
+"POT-Creation-Date: 2026-12-27 21:35+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -3217,6 +3217,9 @@ msgstr ""
 msgid "PHONE"
 msgstr ""
 
+msgid "PICK TARGET AP"
+msgstr ""
+
 msgid "PID"
 msgstr ""
 
@@ -4971,6 +4974,9 @@ msgid "Update"
 msgstr ""
 
 msgid "Updating radio..."
+msgstr ""
+
+msgid "Use"
 msgstr ""
 
 msgid "Use Port 137"

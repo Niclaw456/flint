@@ -13,15 +13,45 @@ from flint.display.theme import ERROR, SUCCESS, INFO
 from flint.ui.monitor_source_gate import MonitorSourceGate
 from flint.ui.theme import Theme
 from pixie.screens.param_screen import ParamScreen, ParamDef
-from flint.ui.key_hints import render_key_hints
+from flint.ui.key_hints import render_key_hints, render_action_bar, ACTION_BAR_H
+from pixie.keys import KEY1, KEY2
 from pixie.screens.warning_screen import WarningScreen
+from pixie.widgets.scrollable_table import ScrollableTable
 from pixie.layout import text_row_height
 from tools.wifi._iface import (
     enter_monitor_mode,
     exit_monitor_mode,
     monitor_source_ready,
     resolve_monitor_iface,
+    run_c5_channel_sweep,
+    run_onboard_channel_sweep,
 )
+
+# AP-picker table columns (SSID, BSSID, channel) and widths (px) for the 320px
+# canvas minus padding/scrollbar.
+_AP_COLUMNS = [N_('SSID'), N_('BSSID'), N_('CH')]
+_AP_COL_WIDTHS = [150, 118, 28]
+# Matches ScrollableTable's own per-row height so the scroll clamp below can
+# work out how many rows are visible (it reserves one row for the header).
+_SCAN_ROW_H = text_row_height(Theme().font_size_xs)
+
+
+class _DeauthParamScreen(ParamScreen):
+    """Deauth's config form, with an extra "Scan" action on the second slot
+    (number key 5) that opens the AP picker so the user never has to type the
+    AP MAC. The submit action on the first slot and all field navigation are
+    unchanged from ParamScreen/FormScreenBase."""
+
+    def _action_labels(self) -> "list[str] | None":
+        base = super()._action_labels()
+        if base is None:  # no keyboard: no number-key slots (ADR-0022)
+            return None
+        return base + [tr('Scan')]
+
+    def on_key(self, key: str) -> "str | tuple | None":
+        if key == KEY2 and self._has_keyboard:
+            return "SCAN"
+        return super().on_key(key)
 
 # Custom flat header (title text at y=3, no gradient chrome); height derived
 # from font metrics instead of a hand-picked literal (ADR-0020). Theme(), not
@@ -62,6 +92,17 @@ class WifiDeauth(NavigationMixin):
         # Cached once per CONFIG entry (not re-read every render frame —
         # PrefsStore.load() hits disk) by _enter_config()/init() below.
         self._source: str = "dongle"
+        # AP picker (SCAN view): a short beacon sweep over the configured
+        # monitor source, so the user picks the target AP from a list instead
+        # of typing its MAC. Fully torn down before the attack runs (the attack
+        # sets up its own monitor session).
+        self._scan_thread: threading.Thread | None = None
+        self._scan_stop = threading.Event()
+        self._scan_aps: list[dict] = []
+        self._scan_cursor = 0
+        self._scan_scroll = 0
+        self._scan_error: str | None = None
+        self._scan_table: ScrollableTable | None = None
 
     def init(self, ctx: Any) -> None:
         self._gate.check(ctx)
@@ -77,6 +118,7 @@ class WifiDeauth(NavigationMixin):
 
     def deinit(self, ctx: Any) -> None:
         self._running = False
+        self._stop_ap_scan()
         self._stop_monitor_mode(ctx)
         self._ctx = None
 
@@ -140,6 +182,8 @@ class WifiDeauth(NavigationMixin):
             return
         if self.current_view == "CONFIG":
             self._render_config(c, img, _t)
+        elif self.current_view == "SCAN":
+            self._render_scan(c, img, _t)
         else:
             self._render_status(c, img, _t)
 
@@ -157,6 +201,8 @@ class WifiDeauth(NavigationMixin):
             return None
         if self.current_view == "CONFIG":
             return self._on_key_config(ctx, key)
+        elif self.current_view == "SCAN":
+            return self._on_key_scan(ctx, key)
         else:
             return self._on_key_status(ctx, key)
 
@@ -183,7 +229,7 @@ class WifiDeauth(NavigationMixin):
             fallback_iface = ifaces[0] if ifaces else "wlan0mon"
             default_iface = resolve_monitor_iface(ctx, fallback_iface)
 
-        self._param_screen = ParamScreen(
+        self._param_screen = _DeauthParamScreen(
             title=tr('Deauth'),
             params=[
                 ParamDef(
@@ -217,9 +263,152 @@ class WifiDeauth(NavigationMixin):
             self._packets = 0
             self._error = None
             threading.Thread(target=self._attack_worker, daemon=True).start()
+        elif result == "SCAN":
+            self._start_ap_scan(ctx)
         elif result == "BACK" or key == "BACK":
             return "BACK"
         return None
+
+    # ------------------------------------------------------------------
+    # AP picker (SCAN view)
+    # ------------------------------------------------------------------
+
+    def _start_ap_scan(self, ctx: Any) -> None:
+        if self._scan_thread is not None and self._scan_thread.is_alive():
+            return  # already scanning
+        self._scan_aps = []
+        self._scan_cursor = 0
+        self._scan_scroll = 0
+        self._scan_error = None
+        self._scan_table = None
+        self._scan_stop = threading.Event()
+        self._nav_push("SCAN")
+        self._scan_thread = threading.Thread(
+            target=self._scan_worker, args=(ctx,), daemon=True
+        )
+        self._scan_thread.start()
+
+    def _scan_worker(self, ctx: Any) -> None:
+        """Collect nearby APs from beacons over the configured monitor source.
+
+        Mirrors beacon_monitor.py's worker (same enter/exit + per-source sweep)
+        — the beacon-capture path is already proven over the C5 (Device Finder
+        and Beacon Monitor use it). Its own monitor session is fully torn down
+        in the finally block; _stop_ap_scan() joins this thread before the
+        attack starts so the two never share the single C5 serial link.
+        """
+        mon_iface = None
+        seen: dict[str, dict] = {}
+
+        def on_beacon(ap: dict) -> None:
+            bssid = ap.get("bssid", "")
+            if bssid:
+                seen[bssid] = ap
+                self._scan_aps = list(seen.values())
+
+        def on_hop_error(exc: Exception) -> None:
+            self._scan_error = f"Channel hop: {exc}"
+            self._scan_stop.set()
+
+        try:
+            mon_iface = enter_monitor_mode(ctx, "wlan0mon")
+            source = PrefsStore.load().monitor_source
+            if source == "onboard":
+                run_onboard_channel_sweep(ctx, mon_iface, on_beacon, self._scan_stop.is_set, on_hop_error)
+            elif source == "c5":
+                run_c5_channel_sweep(ctx, mon_iface, on_beacon, self._scan_stop.is_set, on_hop_error)
+            else:
+                ctx.hal.wifi_sniff_beacons(mon_iface, on_beacon, self._scan_stop.is_set)
+        except Exception as e:
+            self._scan_error = str(e)
+        finally:
+            if mon_iface is not None and ctx is not None:
+                try:
+                    exit_monitor_mode(ctx, mon_iface)
+                except Exception:
+                    pass
+
+    def _stop_ap_scan(self) -> None:
+        """Signal the scan worker to stop and wait for it to tear its monitor
+        session down, so a following attack gets the serial link cleanly."""
+        self._scan_stop.set()
+        thread = self._scan_thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=3.0)
+        self._scan_thread = None
+
+    def _on_key_scan(self, ctx: Any, key: str) -> str | None:
+        aps = list(self._scan_aps)
+        if key == "BACK":
+            self._stop_ap_scan()
+            return self._nav_pop()
+        if not aps:
+            return None
+        if self._scan_cursor >= len(aps):
+            self._scan_cursor = len(aps) - 1
+        if key == "UP":
+            self._scan_cursor = max(0, self._scan_cursor - 1)
+        elif key == "DOWN":
+            self._scan_cursor = min(len(aps) - 1, self._scan_cursor + 1)
+        elif key in ("OK", KEY1):
+            chosen = aps[self._scan_cursor]
+            bssid = chosen.get("bssid", "")
+            if bssid and self._param_screen is not None:
+                self._param_screen.set_value("bssid", bssid)
+            self._stop_ap_scan()
+            return self._nav_pop()
+        return None
+
+    def _scan_action_bar(self, c: ScaledDraw, img) -> None:
+        caps = self._ctx.capabilities if self._ctx else None
+        render_action_bar(
+            c, img, [tr('Use')],
+            base_centers=caps.action_slot_centers if caps else None,
+            key_labels=caps.action_slot_key_labels if caps else None,
+        )
+
+    def _render_scan(self, c: ScaledDraw, img, _t: Theme) -> None:
+        self._render_header(c, img, tr('PICK TARGET AP'), _t)
+        font_sm = _default_font(_t.font_size_xs)
+        aps = list(self._scan_aps)
+        y = _HEADER_H + 6
+
+        if self._scan_error:
+            c.text((4, y), tr('ERR: {value_0}').format(value_0=self._scan_error[:44]), fill=ERROR, font=font_sm)
+            self._scan_action_bar(c, img)
+            return
+        if not aps:
+            c.text((4, y), tr('Scanning for networks...'), fill=_t.muted, font=font_sm)
+            self._scan_action_bar(c, img)
+            return
+
+        if self._scan_cursor >= len(aps):
+            self._scan_cursor = len(aps) - 1
+        rows = []
+        for ap in aps:
+            ssid = (ap.get("ssid") or tr('<hidden>'))[:18]
+            bssid = str(ap.get("bssid", ""))
+            ch = str(ap.get("channel", "") or "")
+            rows.append([ssid, bssid, ch])
+
+        rect_h = img.height - y - ACTION_BAR_H - 1
+        # Keep the selected row visible (ScrollableTable draws from
+        # scroll_offset and does not auto-follow the selection).
+        max_rows = max(1, (rect_h - _SCAN_ROW_H) // _SCAN_ROW_H)
+        if self._scan_cursor < self._scan_scroll:
+            self._scan_scroll = self._scan_cursor
+        elif self._scan_cursor >= self._scan_scroll + max_rows:
+            self._scan_scroll = self._scan_cursor - max_rows + 1
+
+        self._scan_table = ScrollableTable(
+            columns=[tr(col) for col in _AP_COLUMNS],
+            col_widths=_AP_COL_WIDTHS,
+            rows=rows,
+            selected_index=self._scan_cursor,
+            scroll_offset=self._scan_scroll,
+        )
+        self._scan_table.render(c, img, (4, y, img.width - 8, rect_h))
+        self._scan_action_bar(c, img)
 
     def _on_key_status(self, ctx: Any, key: str) -> str | None:
         if key == "OK":

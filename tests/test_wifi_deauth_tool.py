@@ -480,3 +480,59 @@ def test_dongle_source_iface_field_not_forced_to_c5(tool, ctx, tmp_path, monkeyp
     # be the "c5" pseudo-interface.
     assert iface.default != "c5"
     tool.deinit(ctx)
+
+
+# ---------------------------------------------------------------------------
+# AP picker (SCAN view): pick the target network from a list instead of
+# typing its MAC. The scan reuses the beacon-capture path (proven over the C5
+# by Device Finder / Beacon Monitor); these tests cover the view wiring and
+# the pick -> fills-bssid behaviour without running the capture thread.
+# ---------------------------------------------------------------------------
+
+def test_param_screen_exposes_scan_action():
+    from tools.wifi.wifi_deauth import _DeauthParamScreen, ParamDef
+    scr = _DeauthParamScreen(title="Deauth", params=[ParamDef(key="bssid", label="AP", type="string", default="")])
+    labels = scr._action_labels()
+    assert labels is not None
+    assert any("can" in lbl.lower() or lbl.lower() == "scan" for lbl in labels)
+
+
+def test_scan_slot_opens_scan_view(tool, ctx, monkeypatch):
+    from pixie.keys import KEY2
+    monkeypatch.setattr(tool, "_scan_worker", lambda _ctx: None)  # don't run the capture thread
+    tool.init(ctx)
+    tool.on_key(ctx, "OK")  # dismiss warning -> CONFIG
+    assert tool.current_view == "CONFIG"
+    tool.on_key(ctx, KEY2)  # Scan slot
+    assert tool.current_view == "SCAN"
+    tool.deinit(ctx)
+
+
+def test_scan_pick_fills_bssid_and_returns_to_config(tool, ctx, monkeypatch):
+    monkeypatch.setattr(tool, "_scan_worker", lambda _ctx: None)
+    tool.init(ctx)
+    tool.on_key(ctx, "OK")  # -> CONFIG
+    tool.on_key(ctx, "OK")  # select bssid row? no-op; keep param screen
+    # Open the scan view and simulate a completed scan.
+    tool._start_ap_scan(ctx)
+    assert tool.current_view == "SCAN"
+    tool._scan_aps = [
+        {"bssid": "AA:BB:CC:DD:EE:FF", "ssid": "HomeNet", "channel": 6},
+        {"bssid": "11:22:33:44:55:66", "ssid": "Other", "channel": 11},
+    ]
+    tool._scan_cursor = 1
+    tool.on_key(ctx, "OK")  # pick the selected AP
+    assert tool.current_view == "CONFIG"
+    assert tool._param_screen.values["bssid"] == "11:22:33:44:55:66"
+    tool.deinit(ctx)
+
+
+def test_scan_render_does_not_raise_while_scanning(tool, ctx, monkeypatch):
+    monkeypatch.setattr(tool, "_scan_worker", lambda _ctx: None)
+    tool.init(ctx)
+    tool.on_key(ctx, "OK")
+    tool._start_ap_scan(ctx)
+    _render(tool)  # empty list -> "Scanning..." must not raise
+    tool._scan_aps = [{"bssid": "AA:BB:CC:DD:EE:FF", "ssid": "HomeNet", "channel": 6}]
+    _render(tool)  # list render must not raise
+    tool.deinit(ctx)

@@ -76,6 +76,43 @@ def _fast_handshake(monkeypatch):
     # Keep the test quick: short per-attempt timeout and settle.
     monkeypatch.setattr(_c5_link, "_HANDSHAKE_PING_TIMEOUT_S", 0.2)
     monkeypatch.setattr(_c5_link, "_HANDSHAKE_RETRY_DELAY_S", 0.01)
+    monkeypatch.setattr(_c5_link, "_POST_OPEN_SETTLE_S", 0.0)
+
+
+class _FakeSerialObj:
+    """Records the DTR/RTS state set before open() (for the no-reset test)."""
+
+    def __init__(self):
+        self.dtr = True   # pyserial's default — the thing we must flip off
+        self.rts = True
+        self.opened = False
+        self.port = None
+        self.baudrate = None
+        self.timeout = None
+
+    def open(self):
+        self.opened = True
+
+
+class _FakeSerialModule:
+    def __init__(self):
+        self.last = None
+
+    def Serial(self, *args, **kwargs):
+        self.last = _FakeSerialObj()
+        return self.last
+
+
+def test_open_port_does_not_assert_dtr_rts():
+    # Opening the C5's port must not reset the chip: DTR/RTS stay de-asserted,
+    # and they are set before open() so no reset pulse is sent.
+    mod = _FakeSerialModule()
+    ser = _c5_link._open_port(mod, "/dev/ttyACM0")
+    assert ser.dtr is False
+    assert ser.rts is False
+    assert ser.opened is True
+    assert ser.port == "/dev/ttyACM0"
+    assert ser.baudrate == _c5_link._BAUD
 
 
 def test_handshake_succeeds_when_first_ping_is_dropped():
