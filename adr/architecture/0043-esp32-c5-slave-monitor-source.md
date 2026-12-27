@@ -150,17 +150,27 @@ beacon dicts — this is a no-op there), but c5 beacons always do, since each
 `PKT` line already reports its own real per-frame RSSI — so, unlike onboard,
 c5 needs no separate RSSI-polling background thread.
 
-**Not yet done** (see "Known gaps"): `tools/wifi/wifi_manager.py` and
-`tools/wifi/_monitor_view.py` (the Settings → "Monitor Setup" hub and its
-on-screen toggle) still only understand a 2-way dongle/onboard choice.
+**Settings UI.** `tools/wifi/_iface.py` now defines `MONITOR_SOURCE_CYCLE =
+("dongle", "onboard", "c5")`, `monitor_source_label()` and
+`next_monitor_source()`, as the single place the cycle order and the
+source → display-label mapping live. `tools/wifi/wifi_manager.py` (the
+Settings → "Monitor Setup" hub) and `tools/wifi/_monitor_view.py` (its
+on-screen toggle) were rewritten around these: the previous 2-way
+`"onboard"`/else branches became a 3-way `dongle`/`onboard`/`c5` dispatch,
+and the key handler now cycles through all three via
+`next_monitor_source()` instead of toggling between two. `Prefs.monitor_source`
+can now be set to `"c5"` entirely from the device's own Settings screen —
+no `prefs.json` editing required (see "Known gaps" for what this still
+doesn't close).
 
 ## Consequences
 
 - A user can run Device Finder, Beacon Monitor, Evil Twin Detect, probe
   scanning, packet-rate ticking, and EAPOL capture/injection against an
   ESP32-C5 slave exactly as they would a USB dongle or onboard nexmon, once
-  `monitor_source` is set to `"c5"` — except that no setting currently
-  exposes that choice in the UI (see gaps).
+  `monitor_source` is set to `"c5"` — now selectable directly in Settings →
+  Monitor Setup, cycling `dongle` → `onboard` → `c5` (see gaps for what's
+  still missing).
 - Pwnagotchi peer detection is explicitly unsupported over the C5 source.
 - A latent bug in beacon channel-IE parsing, which could have been silently
   breaking beacon capture entirely depending on the deployed scapy version,
@@ -176,16 +186,18 @@ on-screen toggle) still only understand a 2-way dongle/onboard choice.
    by constructing frames locally and running them through the actual
    dissection code; none of it has run against a real ESP32-C5 board or a
    real Flint device.
-2. **`wifi_manager.py` / `_monitor_view.py` (Settings → Monitor Setup) do not
-   yet expose `"c5"` as a selectable source.** Several places still do a
-   literal 2-way `"onboard"`/else branch (both for which HAL calls to make
-   and for what label to display), and `_monitor_view.py`'s key handler does
-   a literal 2-way toggle (`"dongle" ↔ "onboard"`) rather than a 3-way
-   cycle. Until this is done, `Prefs.monitor_source` can only be set to
-   `"c5"` by hand-editing `~/.flint/prefs.json`.
-3. **No test coverage.** No `FLINT_MOCK_HAL=1`-compatible test exercises any
-   of the new mock or real HAL code, the prefs value, or the three edited
-   tools' new branches.
+2. ~~`wifi_manager.py` / `_monitor_view.py` (Settings → Monitor Setup) do
+   not yet expose `"c5"` as a selectable source.`~~ **Closed.** Both files
+   now dispatch on a 3-way `dongle`/`onboard`/`c5` source (via the shared
+   `MONITOR_SOURCE_CYCLE`/`next_monitor_source()` helpers in
+   `tools/wifi/_iface.py`), and the Settings slot cycles through all three
+   instead of toggling between two.
+3. **Test coverage is still partial.** `tests/test_hal_real_wifi_c5_band.py`
+   covers the real-HAL c5 band/channel/ground-truth-channel behavior, and
+   `tests/test_wifi_manager_monitor_source.py` covers the Settings-UI c5
+   branch (probing `wifi_c5_ready()`, the unavailable case, and the 3-way
+   cycle) — but nothing exercises the mock HAL's c5 code path end to end,
+   or `device_finder.py`'s c5-sourced discovery flow.
 4. **`sniff_pwnagotchi()` is unsupported for this source** (see "Decision").
 5. **No `aireplay-ng`-equivalent deauth tool support.** `tools/wifi/
    wifi_deauth.py` spawns `aireplay-ng` against a real monitor-mode netdev

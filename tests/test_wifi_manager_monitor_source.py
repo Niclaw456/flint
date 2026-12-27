@@ -68,11 +68,15 @@ def test_source_pref_is_loaded_after_reopening_settings(tool, ctx):
     reopened.deinit(ctx)
 
 
-def test_source_slot_toggles_back_to_dongle(tool, ctx):
+def test_source_slot_cycles_onboard_to_c5_to_dongle(tool, ctx):
+    # The KEY1 "Source" slot is a 3-way cycle (MONITOR_SOURCE_CYCLE in
+    # tools/wifi/_iface.py): dongle -> onboard -> c5 -> dongle -> ...
     PrefsStore.save(Prefs(monitor_source="onboard"))
     tool.init(ctx)
     time.sleep(0.05)
     tool.on_key(ctx, "KEY3")
+    tool.on_key(ctx, "KEY1")
+    assert PrefsStore.load().monitor_source == "c5"
     tool.on_key(ctx, "KEY1")
     assert PrefsStore.load().monitor_source == "dongle"
     tool.deinit(ctx)
@@ -126,9 +130,91 @@ def test_onboard_pref_unavailable_when_firmware_not_active(tool, ctx, monkeypatc
     assert source == "UNAVAILABLE"
 
 
+def test_c5_pref_fetches_slave_ready_state(tool, ctx, monkeypatch):
+    PrefsStore.save(Prefs(monitor_source="c5"))
+    monkeypatch.setattr(ctx.hal, "wifi_c5_ready", lambda: True)
+
+    tool.init(ctx)
+    time.sleep(0.05)
+    tool.on_key(ctx, "KEY3")
+    time.sleep(0.2)
+
+    with tool._monitor_lock:
+        source = tool._monitor_source
+        iface = tool._monitor_iface
+
+    assert iface == "c5"
+    assert "ESP32-C5" in source
+
+
+def test_c5_pref_unavailable_when_slave_not_ready(tool, ctx, monkeypatch):
+    PrefsStore.save(Prefs(monitor_source="c5"))
+    monkeypatch.setattr(ctx.hal, "wifi_c5_ready", lambda: False)
+
+    tool.init(ctx)
+    time.sleep(0.05)
+    tool.on_key(ctx, "KEY3")
+    time.sleep(0.2)
+
+    with tool._monitor_lock:
+        source = tool._monitor_source
+        iface = tool._monitor_iface
+
+    assert iface == ""
+    assert source == "UNAVAILABLE"
+
+
+def test_c5_source_does_not_query_nexmon_or_dongle_iface(tool, ctx, monkeypatch):
+    PrefsStore.save(Prefs(monitor_source="c5"))
+    calls = []
+    monkeypatch.setattr(ctx.hal, "wifi_nexmon_active", lambda: calls.append("nexmon") or False)
+    monkeypatch.setattr(ctx.hal, "wifi_monitor_iface", lambda: calls.append("dongle") or None)
+    monkeypatch.setattr(ctx.hal, "wifi_c5_ready", lambda: True)
+
+    tool.init(ctx)
+    assert _wait_for(lambda: tool._radio_probed and tool._firmware_probed)
+    tool.on_key(ctx, "KEY3")
+    assert _wait_for(lambda: tool._snapshot()["monitor_probed"])
+
+    assert calls == []
+    tool.deinit(ctx)
+
+
+def test_c5_source_key1_in_monitor_view_does_not_toggle_adapter(tool, ctx, monkeypatch):
+    # KEY1 is the "Source" cycle slot everywhere in this view — OK/arrows
+    # are what would normally toggle a dongle adapter, and _monitor_view.py
+    # must treat "c5" the same as "onboard": no adapter list to act on.
+    PrefsStore.save(Prefs(monitor_source="c5"))
+    monkeypatch.setattr(ctx.hal, "wifi_c5_ready", lambda: True)
+
+    tool.init(ctx)
+    assert _wait_for(lambda: tool._radio_probed and tool._firmware_probed)
+    tool.on_key(ctx, "KEY3")
+    assert _wait_for(lambda: tool._snapshot()["monitor_probed"])
+
+    result = tool.on_key(ctx, "OK")
+    assert result is None
+    tool.deinit(ctx)
+
+
 def test_monitor_view_renders_in_onboard_mode_without_raising(tool, ctx, monkeypatch):
     PrefsStore.save(Prefs(monitor_source="onboard"))
     monkeypatch.setattr(ctx.hal, "wifi_nexmon_fw_active", lambda: True)
+
+    tool.init(ctx)
+    time.sleep(0.05)
+    tool.on_key(ctx, "KEY3")
+    time.sleep(0.1)
+
+    img = Image.new("RGB", (320, 170))
+    draw = ScaledDraw(img)
+    tool.render(draw, img, Theme())  # must not raise
+    tool.deinit(ctx)
+
+
+def test_monitor_view_renders_in_c5_mode_without_raising(tool, ctx, monkeypatch):
+    PrefsStore.save(Prefs(monitor_source="c5"))
+    monkeypatch.setattr(ctx.hal, "wifi_c5_ready", lambda: True)
 
     tool.init(ctx)
     time.sleep(0.05)

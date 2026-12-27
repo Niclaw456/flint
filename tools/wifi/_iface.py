@@ -3,7 +3,40 @@ from __future__ import annotations
 import time
 from typing import Any, Callable
 
+from flint.core.i18n import N_, tr
 from flint.core.prefs import PrefsStore
+
+# The three monitor_source values a user can cycle through in Settings →
+# Monitor (KEY1 "Source"), in display/cycle order. Kept here, not in
+# wifi_manager.py/_monitor_view.py, so the cycle order and the source →
+# label mapping live in exactly one place for both the Settings UI and
+# anything else (tools, docs) that needs to name a monitor_source value.
+MONITOR_SOURCE_CYCLE: tuple[str, ...] = ("dongle", "onboard", "c5")
+
+_MONITOR_SOURCE_LABELS = {
+    "dongle": N_('USB Dongle'),
+    "onboard": N_('Onboard (nexmon)'),
+    "c5": N_('ESP32-C5 Slave'),
+}
+
+
+def monitor_source_label(source: str) -> str:
+    """Human-readable label for a Prefs.monitor_source value — what the
+    Settings → Monitor view (and anything else naming a source) shows the
+    user. Falls back to the "dongle" label for an unrecognized value."""
+    return tr(_MONITOR_SOURCE_LABELS.get(source, _MONITOR_SOURCE_LABELS["dongle"]))
+
+
+def next_monitor_source(current: str) -> str:
+    """What the Settings → Monitor "Source" slot cycles `current` to: the
+    next entry in MONITOR_SOURCE_CYCLE, wrapping around. Falls back to the
+    cycle's first entry for an unrecognized value, so cycling is always
+    well-defined."""
+    try:
+        idx = MONITOR_SOURCE_CYCLE.index(current)
+    except ValueError:
+        return MONITOR_SOURCE_CYCLE[0]
+    return MONITOR_SOURCE_CYCLE[(idx + 1) % len(MONITOR_SOURCE_CYCLE)]
 
 # Non-overlapping 2.4GHz channels — this chip has no 5GHz radio. Dongle
 # sources already see every channel via airodump-ng's own hopping; onboard
@@ -119,7 +152,8 @@ def run_c5_channel_sweep(
     stop_flag: Callable[[], bool],
     on_error: Callable[[Exception], None],
 ) -> None:
-    """Capture every 2.4GHz channel in turn over the ESP32-C5 slave.
+    """Capture every channel in _C5_CHANNELS in turn over the ESP32-C5 slave
+    (2.4GHz, then 5GHz non-DFS, then 5GHz DFS — see that constant above).
 
     Mirrors run_onboard_channel_sweep()'s shape (same capture_window/
     beacon_capture_session pattern) but without any of the SDIO-wedge

@@ -17,7 +17,18 @@ from pixie.widgets.scrollable_table import ScrollableTable
 from pixie.text_entry import open_text_entry
 from pixie.widgets.string_editor import StringEditor
 from tools.wifi._firmware_view import FirmwareView
+from tools.wifi._iface import monitor_source_label
 from tools.wifi._monitor_view import MonitorView
+
+# Placeholder pseudo-interface shown while a source's real status is still
+# being probed (or for a source, like onboard/c5, that never has a real
+# kernel netdev at all) — distinct from the dongle branch's actually
+# *discovered* iface name, which only _probe_monitor() can supply.
+_SOURCE_IFACE_HINTS = {"onboard": "wlan0", "c5": "c5"}
+
+
+def _source_iface_hint(source: str) -> str:
+    return _SOURCE_IFACE_HINTS.get(source, "")
 
 # AP table columns and widths (px) for _render_networks
 _AP_COLUMNS  = [N_('SSID'), N_('dBm'), N_('SEC')]
@@ -30,7 +41,7 @@ class WifiManagerTool(NavigationMixin):
     name = N_('Settings')
     category = N_('WiFi')
     icon = chr(0xF1EB)  # fa-wifi
-    help_text = N_('Connect to, disconnect from, and manage Wi-Fi networks.\n\n# Controls — Status\nOK      Toggle radio on/off\n4       Radio on/off (same as OK)\n5       Networks: join and scan\n6       Monitor: source and adapters\n7       Firmware: activate/restore nexmon\nESC     Exit\n\n# Controls — Networks\n▲▼      Navigate APs\nOK      Connect / Disconnect\n4       Join the selected network\n5       Rescan\nESC     Back to Status\n\n# Controls — Monitor\n4       Toggle source: USB Dongle / Onboard (nexmon)\n▲▼      Select an adapter\nOK      Toggle monitor / managed\n5       Detect adapters again\n6       Firmware\nESC     Back to Status\n\n# Controls — Firmware\nOK      Activate nexmon firmware\n4       Restore stock firmware (when active)\nESC     Back to Status\n\nTurning the radio off also turns off onboard monitor mode.\n')
+    help_text = N_('Connect to, disconnect from, and manage Wi-Fi networks.\n\n# Controls — Status\nOK      Toggle radio on/off\n4       Radio on/off (same as OK)\n5       Networks: join and scan\n6       Monitor: source and adapters\n7       Firmware: activate/restore nexmon\nESC     Exit\n\n# Controls — Networks\n▲▼      Navigate APs\nOK      Connect / Disconnect\n4       Join the selected network\n5       Rescan\nESC     Back to Status\n\n# Controls — Monitor\n4       Cycle source: USB Dongle / Onboard (nexmon) / ESP32-C5 Slave\n▲▼      Select an adapter\nOK      Toggle monitor / managed\n5       Detect adapters again\n6       Firmware\nESC     Back to Status\n\n# Controls — Firmware\nOK      Activate nexmon firmware\n4       Restore stock firmware (when active)\nESC     Back to Status\n\nTurning the radio off also turns off onboard monitor mode.\n')
 
     _STATUS_ICON = chr(0xF1EB)  # fa-wifi
 
@@ -95,8 +106,8 @@ class WifiManagerTool(NavigationMixin):
             self._firmware_error = None
             self._monitor_error = None
             self._monitor_source_pref = source
-            self._monitor_source = "Onboard (nexmon)" if source == "onboard" else "USB Dongle"
-            self._monitor_iface = "wlan0" if source == "onboard" else ""
+            self._monitor_source = monitor_source_label(source)
+            self._monitor_iface = _source_iface_hint(source)
             self._monitor_on = None
             self._interfaces = []
             self._radio_probe_running = False
@@ -194,8 +205,8 @@ class WifiManagerTool(NavigationMixin):
             if self._monitor_probe_running:
                 self._monitor_probe_requested = True
                 self._monitor_source_pref = source
-                self._monitor_source = "Onboard (nexmon)" if source == "onboard" else "USB Dongle"
-                self._monitor_iface = "wlan0" if source == "onboard" else ""
+                self._monitor_source = monitor_source_label(source)
+                self._monitor_iface = _source_iface_hint(source)
                 self._monitor_on = None
                 self._monitor_error = None
                 self._monitor_probed = False
@@ -205,8 +216,8 @@ class WifiManagerTool(NavigationMixin):
             self._monitor_probed = False
             self._monitor_error = None
             self._monitor_source_pref = source
-            self._monitor_source = "Onboard (nexmon)" if source == "onboard" else "USB Dongle"
-            self._monitor_iface = "wlan0" if source == "onboard" else ""
+            self._monitor_source = monitor_source_label(source)
+            self._monitor_iface = _source_iface_hint(source)
             self._monitor_on = None
             self._interfaces = []
             generation = self._probe_generation
@@ -244,18 +255,33 @@ class WifiManagerTool(NavigationMixin):
             radio_enabled = bool(self._status.get("enabled"))
         if source == "onboard":
             monitor_iface = "wlan0" if fw_active else ""
-            monitor_source = "Onboard (nexmon)" if fw_active else "UNAVAILABLE"
+            monitor_source = monitor_source_label("onboard") if fw_active else "UNAVAILABLE"
             if fw_active and radio_enabled:
                 try:
                     monitor_on = bool(ctx.hal.wifi_nexmon_active())
                 except Exception as e:
                     monitor_on = None
                     monitor_error = str(e)
+        elif source == "c5":
+            # Like onboard, the C5 slave has no real kernel netdev and no
+            # separate "is monitor mode on right now" concept to probe —
+            # connect/disconnect happen automatically per capture tool (see
+            # enter_monitor_mode()/exit_monitor_mode() in _iface.py), not as
+            # a manual toggle here. wifi_c5_ready() is a live probe (same
+            # philosophy as wifi_monitor_iface() — ADR-0018): "detected and
+            # answering" is all this view can meaningfully show.
+            try:
+                ready = bool(ctx.hal.wifi_c5_ready())
+            except Exception as e:
+                ready = False
+                monitor_error = str(e)
+            monitor_iface = "c5" if ready else ""
+            monitor_source = monitor_source_label("c5") if ready else "UNAVAILABLE"
         else:
             try:
                 iface = ctx.hal.wifi_monitor_iface()
                 monitor_iface = iface or ""
-                monitor_source = "USB Dongle" if iface else "UNAVAILABLE"
+                monitor_source = monitor_source_label("dongle") if iface else "UNAVAILABLE"
             except Exception as e:
                 monitor_error = str(e)
             try:
@@ -271,12 +297,8 @@ class WifiManagerTool(NavigationMixin):
             if self._ctx is ctx and self._probe_generation == generation:
                 if source_changed:
                     self._monitor_source_pref = latest_source
-                    self._monitor_source = (
-                        "Onboard (nexmon)"
-                        if latest_source == "onboard"
-                        else "USB Dongle"
-                    )
-                    self._monitor_iface = "wlan0" if latest_source == "onboard" else ""
+                    self._monitor_source = monitor_source_label(latest_source)
+                    self._monitor_iface = _source_iface_hint(latest_source)
                     self._monitor_on = None
                     self._monitor_error = None
                     self._monitor_probed = False
@@ -454,7 +476,7 @@ class WifiManagerTool(NavigationMixin):
         monitor_iface = state["monitor_iface"]
 
         if not state["monitor_probed"]:
-            source_label = tr('Onboard (nexmon)') if state["source_pref"] == "onboard" else tr('USB Dongle')
+            source_label = monitor_source_label(state["source_pref"])
             c.text((x + 4, y), tr('{source_label} selected').format(source_label=source_label), fill=t.muted, font=font_xs)
         elif state["monitor_error"]:
             c.text((x + 4, y), str(state["monitor_error"])[:32], fill=ERROR, font=font_xs)

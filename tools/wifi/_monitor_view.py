@@ -1,7 +1,8 @@
 """Monitor view for the Settings hub.
 
 Folds the old Monitor Mode tool into the Settings tool: pick the source
-(onboard nexmon or USB dongle), pick an adapter, toggle monitor/managed.
+(USB dongle, onboard nexmon, or the ESP32-C5 slave — ADR-0043), pick an
+adapter (dongle only), toggle monitor/managed (dongle only).
 
 The hub owns probing; this view receives a snapshot and never calls
 wifi_nexmon_active() itself. See ADR-0033 and ADR-0035.
@@ -18,6 +19,14 @@ from flint.display.theme import ERROR, SUCCESS
 from flint.ui.key_hints import ACTION_BAR_H, render_action_bar
 from flint.ui.theme import Theme
 from pixie.keys import KEY1, KEY2, KEY3
+from tools.wifi._iface import next_monitor_source
+
+# Sources with no real kernel netdev to list/toggle: nexmon connect/
+# disconnect and C5 slave connect/disconnect both belong to the capture
+# session (enter_monitor_mode()/exit_monitor_mode() in _iface.py), not to a
+# manual adapter-list toggle here — see the "Monitor mode is per capture
+# tool" message below.
+_NO_ADAPTER_LIST_SOURCES = ("onboard", "c5")
 
 _ROW_H = 11
 
@@ -70,7 +79,7 @@ class MonitorView:
             return "POP"
         if key == KEY1:
             prefs = PrefsStore.load()
-            prefs.monitor_source = "onboard" if prefs.monitor_source == "dongle" else "dongle"
+            prefs.monitor_source = next_monitor_source(prefs.monitor_source)
             PrefsStore.save(prefs)
             self._error = None
             refresh()
@@ -84,9 +93,11 @@ class MonitorView:
         if state.get("radio_busy"):
             return None
 
-        if state.get("source_pref") == "onboard":
-            # Nexmon monitor mode belongs to the capture session. Generic
-            # iw helpers must never switch the onboard interface.
+        if state.get("source_pref") in _NO_ADAPTER_LIST_SOURCES:
+            # Nexmon monitor mode (and the C5 slave's serial link) belong to
+            # the capture session. Generic iw helpers must never switch the
+            # onboard interface, and there's no adapter list to toggle for
+            # either of these pseudo-interfaces.
             return None
 
         ifaces = state.get("interfaces") or []
@@ -147,7 +158,12 @@ class MonitorView:
         if self._cursor >= len(ifaces):
             self._cursor = max(0, len(ifaces) - 1)
 
-        header = tr('ONBOARD (NEXMON)') if source == "onboard" else tr('USB DONGLE')
+        if source == "onboard":
+            header = tr('ONBOARD (NEXMON)')
+        elif source == "c5":
+            header = tr('ESP32-C5 SLAVE')
+        else:
+            header = tr('USB DONGLE')
         c.text((x, y), header, fill=_t.accent, font=font_xs)
         if not monitor_probed:
             badge = tr('checking')
@@ -155,6 +171,10 @@ class MonitorView:
         elif source == "onboard":
             badge = tr('active') if fw_active else (tr('reboot') if pending else tr('off'))
             badge_color = SUCCESS if fw_active else (_t.muted if pending else ERROR)
+        elif source == "c5":
+            detected = bool(state.get("monitor_iface"))
+            badge = tr('detected') if detected else tr('no slave')
+            badge_color = SUCCESS if detected else _t.muted
         else:
             badge = tr('detected') if ifaces else tr('no adapter')
             badge_color = SUCCESS if ifaces else _t.muted
@@ -189,13 +209,21 @@ class MonitorView:
             else:
                 c.text((x + 4, y), tr('activate in Firm, then reboot'), fill=_t.muted, font=font_xs)
             y += _ROW_H
+        elif source == "c5":
+            detail = (
+                tr('ready — plug in over USB')
+                if state.get("monitor_iface")
+                else tr('not detected — check USB cable')
+            )
+            c.text((x + 4, y), detail, fill=_t.muted, font=font_xs)
+            y += _ROW_H
         else:
             y += 1
 
         c.line([(x, y), (img.width - x, y)], fill=_t.muted, width=1)
         y += 4
 
-        if source == "onboard":
+        if source in _NO_ADAPTER_LIST_SOURCES:
             c.text(
                 (x + 4, y),
                 tr('Monitor mode is per capture tool'),
