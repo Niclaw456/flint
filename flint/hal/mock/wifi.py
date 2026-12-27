@@ -40,6 +40,7 @@ class MockWifiHAL(WifiPort):
         self._c5_channel: int = 1
         self._c5_deauth_running: bool = False
         self._c5_deauth_started_at: float = 0.0
+        self._c5_link_mode: str = "usb"  # last link= passed to c5_connect()
 
     def scan(self) -> list[dict]:
         time.sleep(0.1)
@@ -279,18 +280,21 @@ class MockWifiHAL(WifiPort):
     # reboot steps — see RealWifiHAL.c5_* for what this models).
     # ------------------------------------------------------------------
 
-    def c5_ready(self) -> bool:
-        # Always "pluggable" in the mock, same spirit as nexmon_fw_active
-        # defaulting True — this is a software test double, not a stand-in
-        # for "is a slave physically plugged in right now".
+    def c5_ready(self, link: str = "usb") -> bool:
+        # Always "pluggable" in the mock, whichever link is asked about,
+        # same spirit as nexmon_fw_active defaulting True — this is a
+        # software test double, not a stand-in for "is a slave physically
+        # plugged in right now" (or "is it wired to Grove right now").
         return True
 
-    def c5_connect(self) -> None:
+    def c5_connect(self, link: str = "usb") -> None:
         self._c5_connected = True
+        self._c5_link_mode = link
 
     def c5_disconnect(self) -> None:
         self._c5_connected = False
         self._c5_deauth_running = False
+        self._c5_link_mode = "usb"
 
     def c5_set_channel(self, channel: int) -> None:
         if not self._c5_connected:

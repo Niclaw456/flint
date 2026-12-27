@@ -16,11 +16,11 @@ from typing import Any, Callable
 from flint.config import VERSION as _VERSION
 from flint.core.prefs import PrefsStore
 from flint.display.config import ScaledDraw, _default_font
-from flint.display.theme import ERROR, SUCCESS
+from flint.display.theme import ERROR, SUCCESS, WARNING
 from flint.ui.key_hints import ACTION_BAR_H, render_action_bar
 from flint.ui.theme import Theme
-from pixie.keys import KEY1, KEY2, KEY3
-from tools.wifi._iface import next_monitor_source
+from pixie.keys import KEY1, KEY2, KEY3, KEY4
+from tools.wifi._iface import c5_link_label, next_c5_link, next_monitor_source
 
 # Sources with no real kernel netdev to list/toggle: nexmon connect/
 # disconnect and C5 slave connect/disconnect both belong to the capture
@@ -90,6 +90,19 @@ class MonitorView:
             return None
         if key == KEY3:
             return "FIRM"
+        if key == KEY4:
+            # Only meaningful for the C5 source — the action bar only shows
+            # this slot's label when source_pref == "c5" (see render()
+            # below), but guard here too in case a stale keypress arrives
+            # mid-transition between sources.
+            if state.get("source_pref") != "c5":
+                return None
+            prefs = PrefsStore.load()
+            prefs.c5_link = next_c5_link(prefs.c5_link)
+            PrefsStore.save(prefs)
+            self._error = None
+            refresh()
+            return None
 
         if state.get("radio_busy"):
             return None
@@ -221,11 +234,12 @@ class MonitorView:
                 c.text((x + 4, y), tr('activate in Firm, then reboot'), fill=_t.muted, font=font_xs)
             y += _ROW_H
         elif source == "c5":
-            detail = (
-                tr('ready — plug in over USB')
-                if state.get("monitor_iface")
-                else tr('not detected — check USB cable')
-            )
+            c5_link = state.get("c5_link", "usb")
+            if c5_link == "grove":
+                ready_msg, not_ready_msg = tr('ready — wired to Grove port'), tr('not detected — check Grove wiring')
+            else:
+                ready_msg, not_ready_msg = tr('ready — plug in over USB'), tr('not detected — check USB cable')
+            detail = ready_msg if state.get("monitor_iface") else not_ready_msg
             c.text((x + 4, y), detail, fill=_t.muted, font=font_xs)
             y += _ROW_H
         else:
@@ -234,7 +248,31 @@ class MonitorView:
         c.line([(x, y), (img.width - x, y)], fill=_t.muted, width=1)
         y += 4
 
-        if source in _NO_ADAPTER_LIST_SOURCES:
+        if source == "c5":
+            c5_link = state.get("c5_link", "usb")
+            c.text(
+                (x + 4, y),
+                tr('Link: {link}').format(link=c5_link_label(c5_link)),
+                fill=_t.muted, font=font_xs,
+            )
+            y += _ROW_H
+            if c5_link == "grove":
+                # Permanent caution, not a probe result: the conflict is
+                # electrical (shared CM0 pins — see GrovePins' docstring in
+                # flint/hal/boards/profile.py and ADR-0043's Grove
+                # amendment), so there is nothing to detect at runtime —
+                # this warning must show every time "Grove port" is picked,
+                # whether or not a slave currently answers.
+                c.text((x + 4, y), tr('⚠ Grove shares pins with'), fill=WARNING, font=font_xs)
+                y += _ROW_H
+                c.text((x + 4, y), tr('Cap-Bus (LoRa/CC1101/NFC/GPS)'), fill=WARNING, font=font_xs)
+            else:
+                c.text(
+                    (x + 4, y),
+                    tr('Monitor mode is per capture tool'),
+                    fill=_t.muted, font=font_xs,
+                )
+        elif source in _NO_ADAPTER_LIST_SOURCES:
             c.text(
                 (x + 4, y),
                 tr('Monitor mode is per capture tool'),
@@ -267,8 +305,11 @@ class MonitorView:
                 c.text((x, y), line[:48], fill=color, font=font_xs)
                 y += _ROW_H
 
+        actions = [tr('Source'), tr('Detect'), tr('Firm')]
+        if source == "c5":
+            actions.append(tr('Link'))
         render_action_bar(
-            c, img, [tr('Source'), tr('Detect'), tr('Firm')],
+            c, img, actions,
             base_centers=state.get("slot_centers"),
             key_labels=state.get("slot_key_labels"),
         )

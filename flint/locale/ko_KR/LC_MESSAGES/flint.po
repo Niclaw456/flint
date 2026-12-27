@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flint VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-27 18:18+0800\n"
+"POT-Creation-Date: 2026-12-27 18:53+0800\n"
 "PO-Revision-Date: 2026-12-16 11:01-0300\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ko_KR\n"
@@ -1196,6 +1196,9 @@ msgstr "취소"
 msgid "Cannot move across devices"
 msgstr "장치 간 이동할 수 없습니다"
 
+msgid "Cap-Bus (LoRa/CC1101/NFC/GPS)"
+msgstr "Cap-Bus (LoRa/CC1101/NFC/GPS)"
+
 #, python-brace-format
 msgid "Cap: {capacity:.0f}G"
 msgstr "용량: {capacity:.0f}G"
@@ -1642,7 +1645,11 @@ msgid ""
 "OK      Toggle monitor / managed\n"
 "5       Detect adapters again\n"
 "6       Firmware\n"
+"7       (ESP32-C5 Slave only) Link: USB / Grove port\n"
 "ESC     Back to Status\n"
+"\n"
+"Grove port shares pins with any Cap-Bus module (LoRa/CC1101/NFC/GPS) —\n"
+"don't use both at once.\n"
 "\n"
 "# Controls — Firmware\n"
 "OK      Activate nexmon firmware\n"
@@ -1674,7 +1681,11 @@ msgstr ""
 "OK      모니터 / 관리 모드 전환\n"
 "5       어댑터 다시 감지\n"
 "6       펌웨어\n"
+"7       (ESP32-C5 슬레이브 전용) 링크: USB / Grove 포트\n"
 "ESC     상태로 돌아가기\n"
+"\n"
+"Grove 포트는 Cap-Bus 모듈(LoRa/CC1101/NFC/GPS)과 핀을 공유하므로\n"
+"동시에 사용하지 마세요.\n"
 "\n"
 "# 조작 — 펌웨어\n"
 "OK      nexmon 펌웨어 활성화\n"
@@ -2519,6 +2530,9 @@ msgstr "캡처했습니다! OK로 이름 짓기, 4로 재시도."
 msgid "Grab Banners"
 msgstr "배너 가져오기"
 
+msgid "Grove port"
+msgstr "Grove 포트"
+
 msgid "HANDSHAKE CAPTURE"
 msgstr "핸드셰이크 캡처"
 
@@ -2969,6 +2983,13 @@ msgstr "라이선스"
 
 msgid "Limit reached. Send it, or save it."
 msgstr "한도에 도달했습니다. 전송하거나 저장하세요."
+
+msgid "Link"
+msgstr "링크"
+
+#, python-brace-format
+msgid "Link: {link}"
+msgstr "링크: {link}"
 
 msgid "List"
 msgstr "목록"
@@ -5502,6 +5523,9 @@ msgstr "가동 시간 {uptime}"
 msgid "URL"
 msgstr "URL"
 
+msgid "USB"
+msgstr "USB"
+
 msgid "USB DONGLE"
 msgstr "USB 동글"
 
@@ -5937,6 +5961,9 @@ msgstr "슬레이브 없음"
 msgid "none"
 msgstr "없음"
 
+msgid "not detected — check Grove wiring"
+msgstr "감지되지 않음 — Grove 배선을 확인하세요"
+
 msgid "not detected — check USB cable"
 msgstr ""
 
@@ -5979,6 +6006,9 @@ msgstr "리더기, 평평하고 가운데에."
 
 msgid "ready — plug in over USB"
 msgstr ""
+
+msgid "ready — wired to Grove port"
+msgstr "준비됨 — Grove 포트로 연결됨"
 
 msgid "reboot"
 msgstr "재부팅"
@@ -6241,4 +6271,7 @@ msgstr "◄► 미세 조정"
 #, python-brace-format
 msgid "● {status}"
 msgstr "● {status}"
+
+msgid "⚠ Grove shares pins with"
+msgstr "⚠ Grove는 핀을 공유합니다:"
 

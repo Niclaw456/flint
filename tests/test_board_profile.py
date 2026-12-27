@@ -10,7 +10,7 @@ os.environ["FLINT_MOCK_HAL"] = "1"
 import pytest
 
 from flint.hal.boards import select_board
-from flint.hal.boards.profile import BoardProfile, IrPins, GpsPins, RfPins, NfcPins, LoraPins
+from flint.hal.boards.profile import BoardProfile, IrPins, GpsPins, GrovePins, RfPins, NfcPins, LoraPins
 from flint.hal.cap_descriptor import CapOverlay
 
 
@@ -208,6 +208,34 @@ def test_rpi3b_ir_pins_is_none():
 def test_rpi3b_gps_pins_is_none():
     profile = select_board("rpi3b")
     assert profile.gps_pins is None
+
+
+def test_grove_pins_dataclass():
+    pins = GrovePins(mode_select_gpio=4, enable_gpio=17, uart_port="/dev/ttyS0")
+    assert pins.mode_select_gpio == 4
+    assert pins.enable_gpio == 17
+    assert pins.uart_port == "/dev/ttyS0"
+
+
+def test_cardputer_grove_pins():
+    # G4 (mode select) and G17 (5V rail enable) are schematic-confirmed
+    # (docs/cardputer/hardware-cardputerzero.md); uart_port is a best guess,
+    # not yet bench-confirmed — see GrovePins' own docstring and ADR-0043.
+    profile = select_board("cardputer")
+    assert isinstance(profile.grove_pins, GrovePins)
+    assert profile.grove_pins.mode_select_gpio == 4
+    assert profile.grove_pins.enable_gpio == 17
+    assert profile.grove_pins.uart_port == "/dev/ttyS0"
+
+
+def test_rpi3b_grove_pins_is_none():
+    profile = select_board("rpi3b")
+    assert profile.grove_pins is None
+
+
+def test_emulator_grove_pins_is_none():
+    profile = select_board("emulator")
+    assert profile.grove_pins is None
 
 
 def test_cardputer_lora_pins_has_no_gps():

@@ -41,7 +41,7 @@ class WifiManagerTool(NavigationMixin):
     name = N_('Settings')
     category = N_('WiFi')
     icon = chr(0xF1EB)  # fa-wifi
-    help_text = N_('Connect to, disconnect from, and manage Wi-Fi networks.\n\n# Controls — Status\nOK      Toggle radio on/off\n4       Radio on/off (same as OK)\n5       Networks: join and scan\n6       Monitor: source and adapters\n7       Firmware: activate/restore nexmon\nESC     Exit\n\n# Controls — Networks\n▲▼      Navigate APs\nOK      Connect / Disconnect\n4       Join the selected network\n5       Rescan\nESC     Back to Status\n\n# Controls — Monitor\n4       Cycle source: USB Dongle / Onboard (nexmon) / ESP32-C5 Slave\n▲▼      Select an adapter\nOK      Toggle monitor / managed\n5       Detect adapters again\n6       Firmware\nESC     Back to Status\n\n# Controls — Firmware\nOK      Activate nexmon firmware\n4       Restore stock firmware (when active)\nESC     Back to Status\n\nTurning the radio off also turns off onboard monitor mode.\n')
+    help_text = N_('Connect to, disconnect from, and manage Wi-Fi networks.\n\n# Controls — Status\nOK      Toggle radio on/off\n4       Radio on/off (same as OK)\n5       Networks: join and scan\n6       Monitor: source and adapters\n7       Firmware: activate/restore nexmon\nESC     Exit\n\n# Controls — Networks\n▲▼      Navigate APs\nOK      Connect / Disconnect\n4       Join the selected network\n5       Rescan\nESC     Back to Status\n\n# Controls — Monitor\n4       Cycle source: USB Dongle / Onboard (nexmon) / ESP32-C5 Slave\n▲▼      Select an adapter\nOK      Toggle monitor / managed\n5       Detect adapters again\n6       Firmware\n7       (ESP32-C5 Slave only) Link: USB / Grove port\nESC     Back to Status\n\nGrove port shares pins with any Cap-Bus module (LoRa/CC1101/NFC/GPS) —\ndon\'t use both at once.\n\n# Controls — Firmware\nOK      Activate nexmon firmware\n4       Restore stock firmware (when active)\nESC     Back to Status\n\nTurning the radio off also turns off onboard monitor mode.\n')
 
     _STATUS_ICON = chr(0xF1EB)  # fa-wifi
 
@@ -67,6 +67,7 @@ class WifiManagerTool(NavigationMixin):
         self._monitor_iface: str = ""
         self._monitor_error: str | None = None
         self._monitor_source_pref: str = "dongle"
+        self._c5_link_pref: str = "usb"
         self._fw_active: bool = False
         self._pending_reboot: bool = False
         self._monitor_on: bool | None = False
@@ -94,7 +95,8 @@ class WifiManagerTool(NavigationMixin):
         self._nav_init("status")
         self._monitor_view.reset()
         self._firmware_view.reset()
-        source = PrefsStore.load().monitor_source
+        prefs = PrefsStore.load()
+        source = prefs.monitor_source
         with self._monitor_lock:
             self._probe_generation += 1
             generation = self._probe_generation
@@ -106,6 +108,7 @@ class WifiManagerTool(NavigationMixin):
             self._firmware_error = None
             self._monitor_error = None
             self._monitor_source_pref = source
+            self._c5_link_pref = prefs.c5_link
             self._monitor_source = monitor_source_label(source)
             self._monitor_iface = _source_iface_hint(source)
             self._monitor_on = None
@@ -195,7 +198,9 @@ class WifiManagerTool(NavigationMixin):
 
     def _start_monitor_probe(self, ctx) -> None:
         """Refresh monitor-only details when the Monitor view is requested."""
-        source = PrefsStore.load().monitor_source
+        prefs = PrefsStore.load()
+        source = prefs.monitor_source
+        link = prefs.c5_link
         with self._monitor_lock:
             if self._ctx is not ctx:
                 return
@@ -205,6 +210,7 @@ class WifiManagerTool(NavigationMixin):
             if self._monitor_probe_running:
                 self._monitor_probe_requested = True
                 self._monitor_source_pref = source
+                self._c5_link_pref = link
                 self._monitor_source = monitor_source_label(source)
                 self._monitor_iface = _source_iface_hint(source)
                 self._monitor_on = None
@@ -216,6 +222,7 @@ class WifiManagerTool(NavigationMixin):
             self._monitor_probed = False
             self._monitor_error = None
             self._monitor_source_pref = source
+            self._c5_link_pref = link
             self._monitor_source = monitor_source_label(source)
             self._monitor_iface = _source_iface_hint(source)
             self._monitor_on = None
@@ -223,7 +230,7 @@ class WifiManagerTool(NavigationMixin):
             generation = self._probe_generation
 
         threading.Thread(
-            target=self._probe_monitor, args=(ctx, source, generation), daemon=True
+            target=self._probe_monitor, args=(ctx, source, link, generation), daemon=True
         ).start()
 
     def _maybe_start_monitor_probe(self, ctx, generation: int) -> None:
@@ -244,7 +251,7 @@ class WifiManagerTool(NavigationMixin):
         if should_start:
             self._start_monitor_probe(ctx)
 
-    def _probe_monitor(self, ctx, source: str, generation: int) -> None:
+    def _probe_monitor(self, ctx, source: str, link: str, generation: int) -> None:
         monitor_on: bool | None = False
         monitor_iface = ""
         monitor_source = "UNAVAILABLE"
@@ -271,7 +278,7 @@ class WifiManagerTool(NavigationMixin):
             # philosophy as wifi_monitor_iface() — ADR-0018): "detected and
             # answering" is all this view can meaningfully show.
             try:
-                ready = bool(ctx.hal.wifi_c5_ready())
+                ready = bool(ctx.hal.wifi_c5_ready(link=link))
             except Exception as e:
                 ready = False
                 monitor_error = str(e)
@@ -291,12 +298,19 @@ class WifiManagerTool(NavigationMixin):
                 ]
             except Exception as e:
                 monitor_error = monitor_error or str(e)
-        latest_source = PrefsStore.load().monitor_source
-        source_changed = latest_source != source
+        latest_prefs = PrefsStore.load()
+        latest_source = latest_prefs.monitor_source
+        latest_link = latest_prefs.c5_link
+        # Either changing mid-probe means this result is stale: a source
+        # switch obviously invalidates it, and so does a link switch (USB
+        # <-> Grove) while source == "c5" — the ready/not-ready result above
+        # was for the link this probe started with, not the new one.
+        cfg_changed = latest_source != source or latest_link != link
         with self._monitor_lock:
             if self._ctx is ctx and self._probe_generation == generation:
-                if source_changed:
+                if cfg_changed:
                     self._monitor_source_pref = latest_source
+                    self._c5_link_pref = latest_link
                     self._monitor_source = monitor_source_label(latest_source)
                     self._monitor_iface = _source_iface_hint(latest_source)
                     self._monitor_on = None
@@ -305,6 +319,7 @@ class WifiManagerTool(NavigationMixin):
                     self._interfaces = []
                 else:
                     self._monitor_source_pref = source
+                    self._c5_link_pref = link
                     self._monitor_on = monitor_on
                     self._monitor_iface = monitor_iface
                     self._monitor_source = monitor_source
@@ -315,7 +330,7 @@ class WifiManagerTool(NavigationMixin):
             rerun = (
                 self._ctx is ctx
                 and self._probe_generation == generation
-                and (self._monitor_probe_requested or source_changed)
+                and (self._monitor_probe_requested or cfg_changed)
                 and self.current_view == "monitor"
             )
             if self._ctx is ctx and self._probe_generation == generation:
@@ -328,6 +343,7 @@ class WifiManagerTool(NavigationMixin):
             return {
                 "status": self._status,
                 "source_pref": self._monitor_source_pref,
+                "c5_link": self._c5_link_pref,
                 "fw_active": self._fw_active,
                 "pending_reboot": self._pending_reboot,
                 "monitor_on": self._monitor_on,
@@ -370,6 +386,7 @@ class WifiManagerTool(NavigationMixin):
             self._monitor_iface = ""
             self._monitor_source = ""
             self._monitor_source_pref = "dongle"
+            self._c5_link_pref = "usb"
             self._fw_active = False
             self._pending_reboot = False
             self._monitor_on = False

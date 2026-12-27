@@ -530,6 +530,123 @@ a candidate port to `_c5_link.py`'s auto-detection, and a Settings UI
 toggle/label. Tracked as a follow-up slice; the user has not yet been asked
 whether to proceed with it best-effort, given the Cap-Bus conflict above.
 
+## Amendment: Grove-port detection — implemented
+
+Asked how to handle the Cap-Bus conflict the research amendment above
+surfaced, the user chose "build it anyway": add Grove as a selectable
+connection path for the C5 slave, clearly labeled that it cannot be used at
+the same time as a Cap-Bus module, rather than refusing to build it or
+gating it behind a live conflict check.
+
+**Shape of the change.** `Prefs` gains one new field, `c5_link: str = "usb"`
+("usb" or "grove") — a single top-level toggle, not a dual-probe or a
+`HwSettingsBase`-style source-selection form, since the Grove port's wiring
+is intrinsic to the board (nothing to "discover"), unlike which USB dongle
+happens to be plugged in. It only means anything when `monitor_source ==
+"c5"`. `tools/wifi/_iface.py` gets a second cycle alongside the existing
+`MONITOR_SOURCE_CYCLE`: `C5_LINK_CYCLE = ("usb", "grove")`, with
+`c5_link_label()`/`next_c5_link()` mirroring `monitor_source_label()`/
+`next_monitor_source()`. `enter_monitor_mode()`, `monitor_source_ready()`
+and the `"c5"` branch of `MonitorSourceGate`'s probe all now read
+`Prefs.c5_link` and pass it through as an explicit `link=` argument —
+`wifi_c5_ready(link=...)`/`wifi_c5_connect(link=...)` gain this parameter
+(default `"usb"`, so every existing call site and test that doesn't know
+about Grove keeps working unchanged). The HAL itself never reads
+`PrefsStore` — confirmed by grep, zero hits in `flint/hal/real/*.py` — so
+`link` has to be threaded through as a plain argument, the same layering
+`monitor_source` itself already uses.
+
+**`BoardProfile` gains a new pinmap, `GrovePins`** (`mode_select_gpio`,
+`enable_gpio`, `uart_port`), with a default of `None` so `rpi3b.py`/
+`rpi3b_eink.py` need no changes. `CARDPUTER_PROFILE` sets
+`mode_select_gpio=4`, `enable_gpio=17`, `uart_port="/dev/ttyS0"` — see the
+construction comment in `flint/hal/boards/cardputer.py` for exactly which
+part of this is schematic-confirmed (the two GPIO numbers, straight off
+`docs/cardputer/hardware-cardputerzero.md`) versus inferred and **not**
+bench-confirmed (the device node, which assumes Grove's UART rides the same
+host peripheral as the GPS module's `/dev/ttyS0` — itself bench-confirmed,
+2026-12-05, but only for GPS, not for Grove). The enable line's polarity
+(active-HIGH) is an assumption by convention (every other `_EN` line on this
+board — `G5_HAT_5VOUT_EN`, `G16_CAM_EN`, the Cap `POWER_EN` — is
+active-HIGH), not a confirmed fact about `G17` specifically.
+
+**`RealWifiHAL`** takes two new optional constructor params, `gpio` and
+`grove_pins`, and `flint/hal/assembly.py` wires the *same* `shared_gpio =
+LinuxGpio()` instance already passed to `rf_hal`/`nfc_hal`/`lora_hal` into
+it too — the existing reason for that sharing (two separate `LinuxGpio`
+instances requesting the same `gpiochip0` line raises `OSError: Device or
+resource busy`, confirmed on real hardware 2026-09-25) applies here exactly
+as it does to those three. Two private helpers, `_grove_enable()`/
+`_grove_disable()`, drive the mode-select line LOW and the enable line HIGH
+(or back off, best-effort, swallowing every exception on the teardown
+path), separated by a settle delay — `_GROVE_POWER_SETTLE_S = 0.1`, an
+**unconfirmed guess**, unlike `cap_power.py`'s own bench-measured settle
+constants, since nothing about this rail has been measured yet.
+`c5_connect(link="grove")` calls `_grove_enable()` then opens the
+configured `uart_port`, disabling the rail again on any failure (a
+rejected `SNIFF 1`, the port never answering, or no `grove_pins`/`gpio`
+configured at all — each raises `FlintHWUnavailableError` rather than
+leaving the rail powered with nothing connected). `c5_ready(link="grove")`
+is explicitly transient: it powers the rail, probes, and always powers it
+back down before returning, successful or not, since a readiness check must
+never leave hardware energized behind a probe that only asked "is it
+there?". `c5_disconnect()` only touches the rail if the connection that's
+being closed was itself opened over Grove (tracked via `_c5_link_mode`),
+so a USB-side disconnect never touches these two GPIO lines at all.
+
+**No software conflict detection exists, and none is planned for this
+slice.** The Grove/Cap-Bus conflict is electrical — two physical modules
+driving the same CM0 pin — not something `LinuxGpio`'s own `_requests`
+bookkeeping (which tracks libgpiod chardev line requests, a different layer
+entirely) can see or prevent; a Cap-CC1101 module and a Grove-wired C5
+slave can both successfully `request_output()`/read their respective lines
+in software while fighting each other in hardware. Building a check here
+would have given false confidence rather than real protection. Instead,
+the mitigation is a **permanent, non-probed warning** on the Settings →
+Monitor screen: whenever `c5_link == "grove"`, two lines ("⚠ Grove shares
+pins with" / "Cap-Bus (LoRa/CC1101/NFC/GPS)") are shown unconditionally,
+regardless of whether a slave currently answers or whether a Cap-Bus
+module is even installed — the user is expected to know their own physical
+configuration; flint cannot.
+
+**Settings UI.** A fourth action-bar slot, "Link" (`KEY4`), appears in
+`MonitorView` only when `source_pref == "c5"` (mirrors how the Cap-Bus-only
+"Link" row itself only renders for that source) and cycles
+`Prefs.c5_link` via `next_c5_link()`. The existing "ready"/"not detected"
+detail line now branches on the configured link too, with Grove-specific
+wording ("ready — wired to Grove port" / "not detected — check Grove
+wiring") instead of always assuming USB phrasing.
+
+**Test coverage.** `tests/test_hal_real_wifi_c5_grove.py` (new) covers the
+real-HAL Grove path end to end against a fake `LinuxGpioPort`-shaped
+double: the mode-select/enable GPIO calls happen in the right order and
+before the serial port opens; USB connects never touch Grove's GPIO lines
+at all; the rail comes back down on every failure path (rejected `SNIFF`,
+the port never answering, no `grove_pins`/`gpio` configured) and after a
+successful or failed `c5_ready()` probe alike; and an already-open Grove
+connection isn't re-probed or re-touched by a later `c5_ready()` call.
+`tests/test_board_profile.py` gained the `GrovePins` dataclass test plus
+per-board presence/absence checks (`cardputer` has it, `rpi3b`/`emulator`
+don't), mirroring the existing `IrPins`/`GpsPins` coverage pattern.
+`tests/test_wifi_iface_monitor_source.py` and
+`tests/test_wifi_manager_monitor_source.py` gained passthrough coverage for
+`enter_monitor_mode()`/`monitor_source_ready()`/`exit_monitor_mode()` and
+the Settings-UI `KEY4` toggle/snapshot/render path respectively, plus
+direct unit tests for `C5_LINK_CYCLE`/`next_c5_link()`/`c5_link_label()`.
+Two pre-existing tests in `tests/test_monitor_source_gate.py` and five in
+`tests/test_wifi_manager_monitor_source.py` had fake-HAL `wifi_c5_ready`
+stubs with no `link` parameter, which the now-keyword-argument call site
+would have broken with a `TypeError` — fixed alongside this change.
+
+**Not confirmed, same caveat as the rest of this ADR:** no real Grove-port
+hardware run has happened. The GPIO line numbers and polarity assumptions,
+the settle delay, and above all the `uart_port` device-node guess are all
+still exactly as uncertain as the research amendment above described them
+— this amendment adds real, tested code paths, not real-hardware proof.
+`FW_VERSION` is unaffected: the C5 slave firmware's own serial protocol is
+identical regardless of which physical path (USB or Grove) carries its
+bytes, so this is a flint-only change.
+
 ## Alternatives considered
 
 1. **Have the C5 slave firmware speak nl80211 itself (e.g. a kernel driver
@@ -590,4 +707,40 @@ For the 5GHz amendment, additionally:
   type/precondition rules without calling out 5GHz behavior one way or the
   other).
 
-No on-device run, `make lint`, or `make test` has been performed.
+For the Cardlab-v2 interop (continuous deauth/kick) and Grove-port-detection
+amendments, additionally:
+
+- `make lint` passes clean: ruff, mypy (`Success: no issues found in 360
+  source files`), `lint-imports` (both contracts kept, including "hardware
+  drivers stay below the HAL ports", which covers the new Grove GPIO code),
+  and all five custom guards (`draw-guard`, `shell-override-guard`,
+  `key-hint-guard`, `raw-color-guard`, `daemon-guard`). `i18n-check` exits 0
+  with every new/changed string translated in ko_KR, pt_BR and zh_CN (0
+  fuzzy, 100% coverage in all three; pt_BR's `untranslated.json` ratchet
+  baseline shrank, never grew).
+- `make test` (full suite, mock HAL): 4,462–4,565 passed depending on run
+  (sandbox has 2 CPU cores), with exactly one failure across several runs:
+  `tests/test_nexmon_toggle_helper.py::test_continuous_capture_output_
+  cannot_extend_deadline`, an onboard-nexmon test unrelated to this ADR's
+  code (asserts a real subprocess completes within a tight 5s wall-clock
+  margin against a 5.5s timeout) that re-confirmed passing every time it was
+  run in isolation or in a smaller file-scoped run. Already a known,
+  documented flake under this sandbox's CPU contention before this session
+  (see the "make c5 selectable" and subsequent commit messages, which
+  independently hit and re-confirmed the same single test) — not a
+  regression from this work.
+- New test coverage added this round: `tests/test_hal_real_wifi_c5_grove.py`
+  (11 cases: Grove GPIO ordering, rail power-down on every disconnect path
+  including a rejected `SNIFF`/failed probe, USB path never touching Grove
+  GPIO, no-`gpio`-configured refusal); `tests/test_wifi_manager_monitor_
+  source.py` and `tests/test_wifi_iface_monitor_source.py` extended for the
+  Settings "Link" slot, snapshot/render behavior and the `c5_link` cycle
+  helpers; `tests/test_board_profile.py` extended for `GrovePins` presence
+  per board.
+- Still **not verified**, same caveat as the rest of this ADR: no real
+  CardputerZero, ESP32-C5 slave, or Grove-connected module of any kind to
+  test against. The GPIO sequencing, rail timing (`_GROVE_POWER_SETTLE_S`),
+  mode-select/enable pin assignments, and the UART-port guess are all
+  reasoned from the schematic and from GPS's own bench-confirmed `/dev/
+  ttyS0` usage, not bench-confirmed for Grove specifically. No on-device run
+  has been performed for any amendment in this ADR.

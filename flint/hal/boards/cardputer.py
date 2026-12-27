@@ -1,5 +1,5 @@
 """BoardProfile for M5Stack CardputerZero / Cardputer-Adv."""
-from flint.hal.boards.profile import BoardProfile, GpsPins, IrPins, RfPins, NfcPins, LoraPins
+from flint.hal.boards.profile import BoardProfile, GpsPins, GrovePins, IrPins, RfPins, NfcPins, LoraPins
 from flint.hal.cap_descriptor import CapOverlay
 from flint.hal.capabilities import DeviceCapabilities, PixelFormat
 
@@ -74,5 +74,23 @@ CARDPUTER_PROFILE = BoardProfile(
         power_strategy="lora",
         ext5v=True,
         i2c_addr=0x43,
+    ),
+    # Grove port (ADR-0043's Grove amendment, SP-Grove, 2026-12-27): wiring
+    # taken straight from the schematic (docs/cardputer/hardware-
+    # cardputerzero.md's Grove Port + Complete GPIO Pin Index sections) —
+    # NOT yet bench-confirmed the way rf_pins/nfc_pins/lora_pins above are.
+    # mode_select_gpio=4 and enable_gpio=17 come directly off the schematic
+    # (G4_I2C/UART_SW, G17_GROVE_EN) and carry the same confidence as any
+    # other pin in that doc. uart_port is the genuinely uncertain part: it
+    # assumes Grove's UART (G14 TX / G15 RX) rides the same host UART
+    # peripheral as the GPS module above, which that doc's Cap Expansion
+    # Modules table also places on G15 — if that cross-reference is wrong,
+    # this device path is wrong and needs correcting once a C5 slave is
+    # actually wired to Grove and tested (docs/flint-cli.md's "CLI-first"
+    # order: try PING over this port before touching a screen).
+    grove_pins=GrovePins(
+        mode_select_gpio=4,
+        enable_gpio=17,
+        uart_port="/dev/ttyS0",
     ),
 )

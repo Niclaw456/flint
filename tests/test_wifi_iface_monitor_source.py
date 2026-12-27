@@ -9,14 +9,19 @@ from flint.core.prefs import Prefs, PrefsStore
 
 
 class _FakeHal:
-    def __init__(self, monitor_iface=None, nexmon_fw_active=False):
+    def __init__(self, monitor_iface=None, nexmon_fw_active=False, c5_ready=True):
         self._monitor_iface = monitor_iface
         self._nexmon_fw_active = nexmon_fw_active
+        self._c5_ready = c5_ready
         self.swapped_on = False
         self.disabled_iface = None
         self.monitor_mode_calls = []
         self.channel_calls = []
         self.capture_events = []
+        self.c5_connected = False
+        self.c5_connect_links: list[str] = []
+        self.c5_ready_links: list[str] = []
+        self.c5_disconnect_calls = 0
 
     def wifi_monitor_iface(self):
         return self._monitor_iface
@@ -35,6 +40,18 @@ class _FakeHal:
         if enable and not self._nexmon_fw_active:
             raise FlintHWUnavailableError("nexmon firmware not active")
         self.swapped_on = enable
+
+    def wifi_c5_connect(self, link="usb"):
+        self.c5_connect_links.append(link)
+        self.c5_connected = True
+
+    def wifi_c5_ready(self, link="usb"):
+        self.c5_ready_links.append(link)
+        return self._c5_ready
+
+    def wifi_c5_disconnect(self):
+        self.c5_disconnect_calls += 1
+        self.c5_connected = False
 
     def wifi_nexmon_set_channel(self, channel):
         self.channel_calls.append(channel)
@@ -219,6 +236,56 @@ def test_windowed_sweep_reports_channel_failure_and_stops(tmp_path, monkeypatch)
     assert [str(error) for error in errors] == ["nexutil channel timed out"]
 
 
+def test_enter_monitor_mode_c5_path_passes_configured_link(tmp_path, monkeypatch):
+    monkeypatch.setattr(PrefsStore, "_path", lambda: tmp_path / "prefs.json")
+    PrefsStore.save(Prefs(monitor_source="c5", c5_link="grove"))
+    from tools.wifi._iface import enter_monitor_mode
+
+    ctx = _FakeCtx()
+    iface = enter_monitor_mode(ctx, "wlan0")
+    assert iface == "c5"
+    assert ctx.hal.c5_connect_links == ["grove"]
+
+
+def test_enter_monitor_mode_c5_path_defaults_to_usb_link(tmp_path, monkeypatch):
+    monkeypatch.setattr(PrefsStore, "_path", lambda: tmp_path / "prefs.json")
+    PrefsStore.save(Prefs(monitor_source="c5"))  # c5_link left at its "usb" default
+    from tools.wifi._iface import enter_monitor_mode
+
+    ctx = _FakeCtx()
+    enter_monitor_mode(ctx, "wlan0")
+    assert ctx.hal.c5_connect_links == ["usb"]
+
+
+def test_monitor_source_ready_c5_path_passes_configured_link(tmp_path, monkeypatch):
+    monkeypatch.setattr(PrefsStore, "_path", lambda: tmp_path / "prefs.json")
+    PrefsStore.save(Prefs(monitor_source="c5", c5_link="grove"))
+    from tools.wifi._iface import monitor_source_ready
+
+    assert monitor_source_ready(_FakeCtx(c5_ready=True)) is True
+    assert monitor_source_ready(_FakeCtx(c5_ready=False)) is False
+    # Both calls above must have probed the configured link, not the default.
+    PrefsStore.save(Prefs(monitor_source="c5", c5_link="grove"))
+    ctx = _FakeCtx(c5_ready=True)
+    monitor_source_ready(ctx)
+    assert ctx.hal.c5_ready_links == ["grove"]
+
+
+def test_exit_monitor_mode_c5_path(tmp_path, monkeypatch):
+    monkeypatch.setattr(PrefsStore, "_path", lambda: tmp_path / "prefs.json")
+    PrefsStore.save(Prefs(monitor_source="c5", c5_link="grove"))
+    from tools.wifi._iface import exit_monitor_mode
+
+    ctx = _FakeCtx()
+    ctx.hal.c5_connected = True
+    exit_monitor_mode(ctx, "c5")
+    # exit_monitor_mode() takes no link argument — c5_disconnect() itself
+    # (RealWifiHAL) is what remembers and reverses whichever link opened the
+    # connection (see test_hal_real_wifi_c5_grove.py), not this caller.
+    assert ctx.hal.c5_disconnect_calls == 1
+    assert ctx.hal.c5_connected is False
+
+
 def test_windowed_sweep_finishes_settle_then_stops_before_next_channel(tmp_path, monkeypatch):
     monkeypatch.setattr(PrefsStore, "_path", lambda: tmp_path / "prefs.json")
     PrefsStore.save(Prefs(monitor_source="onboard"))
@@ -259,3 +326,39 @@ def test_windowed_sweep_finishes_settle_then_stops_before_next_channel(tmp_path,
         ("sniff", 2.0),
         ("close", "wlan0"),
     ]
+
+
+# ----------------------------------------------------------------------
+# Prefs.c5_link cycle helpers (ADR-0043's Grove amendment) — mirrors the
+# MONITOR_SOURCE_CYCLE/monitor_source_label/next_monitor_source coverage
+# style above, just with no dedicated tests of its own yet for those three
+# either (they're only exercised indirectly through the tool-level tests
+# in test_wifi_manager_monitor_source.py); add these alongside as the
+# direct unit coverage for the C5_LINK_CYCLE equivalents.
+# ----------------------------------------------------------------------
+
+def test_c5_link_cycle_is_usb_then_grove():
+    from tools.wifi._iface import C5_LINK_CYCLE
+    assert C5_LINK_CYCLE == ("usb", "grove")
+
+
+def test_next_c5_link_cycles_usb_to_grove_and_back():
+    from tools.wifi._iface import next_c5_link
+    assert next_c5_link("usb") == "grove"
+    assert next_c5_link("grove") == "usb"
+
+
+def test_next_c5_link_falls_back_to_first_entry_for_unrecognized_value():
+    from tools.wifi._iface import next_c5_link
+    assert next_c5_link("bluetooth") == "usb"
+
+
+def test_c5_link_label_known_values():
+    from tools.wifi._iface import c5_link_label
+    assert c5_link_label("usb") == "USB"
+    assert c5_link_label("grove") == "Grove port"
+
+
+def test_c5_link_label_falls_back_to_usb_for_unrecognized_value():
+    from tools.wifi._iface import c5_link_label
+    assert c5_link_label("bluetooth") == "USB"

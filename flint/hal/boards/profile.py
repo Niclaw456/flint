@@ -35,6 +35,33 @@ class GpsPins:
 
 
 @dataclass(frozen=True)
+class GrovePins:
+    """GPIO + UART pinmap for the Grove port — used to reach a C5 slave
+    wired there instead of over USB (ADR-0043's Grove amendment).
+
+    mode_select_gpio: the G4_I2C/UART_SW line. Per the schematic, HIGH
+    selects I2C1, LOW selects UART — flint always drives it LOW, since the
+    C5 slave speaks the same line-based serial protocol either way.
+    enable_gpio: the G17_GROVE_EN line that switches the port's 5V rail
+    (FSW7227 U22) on. Assumed active-HIGH, matching every other "_EN" line
+    on this board (G5_HAT_5VOUT_EN, G16_CAM_EN, GPIO26 Cap POWER_EN) —
+    not bench-confirmed for G17 specifically.
+    uart_port: the Linux serial device the Grove UART lines (G14 TX / G15
+    RX) show up as. Best guess, NOT bench-confirmed: GpsPins.uart_port
+    above ("/dev/ttyS0") was confirmed live on 2026-12-05 for the GPS
+    module, which the hardware doc's GPIO table says uses the same G15
+    line — if that cross-reference holds, Grove's UART is this same
+    device node. See docs/cardputer/hardware-cardputerzero.md's Grove Port
+    and Cap Expansion Modules sections for the pin-sharing details this is
+    based on, and ADR-0043 for why that means Grove and any Cap-Bus
+    module (CC1101/NFC/LoRa/GPS) cannot safely be used at the same time.
+    """
+    mode_select_gpio: int
+    enable_gpio: int
+    uart_port: str
+
+
+@dataclass(frozen=True)
 class RfPins:
     """SPI pinmap for CC1101 RF module."""
     spi_bus: int
@@ -97,5 +124,8 @@ class BoardProfile:
     rf_pins:   "RfPins   | None"
     nfc_pins:  "NfcPins  | None"
     lora_pins: "LoraPins | None"
+    # Defaults to None (unlike the fields above) so boards with no Grove
+    # port (rpi3b, rpi3b_eink) don't need a no-op grove_pins=None line.
+    grove_pins: "GrovePins | None" = None
 
 

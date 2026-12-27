@@ -19,6 +19,7 @@ class _FakeHal:
         self._monitor_iface = monitor_iface
         self._nexmon_fw_active = nexmon_fw_active
         self._c5_ready = c5_ready
+        self.c5_ready_links: list[str] = []  # every link= this was probed with
 
     def wifi_monitor_iface(self):
         return self._monitor_iface
@@ -26,7 +27,8 @@ class _FakeHal:
     def wifi_nexmon_fw_active(self):
         return self._nexmon_fw_active
 
-    def wifi_c5_ready(self):
+    def wifi_c5_ready(self, link="usb"):
+        self.c5_ready_links.append(link)
         return self._c5_ready
 
 
@@ -116,6 +118,33 @@ def test_c5_pref_checks_c5_slave_presence(tmp_path, monkeypatch):
     assert _wait_for(lambda: gate.blocked is False)
 
 
+def test_c5_pref_passes_grove_link_through(tmp_path, monkeypatch):
+    # Prefs.c5_link ("usb" or "grove" — ADR-0043's Grove amendment) must
+    # reach wifi_c5_ready() as its `link` kwarg so the gate checks the path
+    # the user actually configured, not always USB.
+    monkeypatch.setattr(PrefsStore, "_path", lambda: tmp_path / "prefs.json")
+    PrefsStore.save(Prefs(monitor_source="c5", c5_link="grove"))
+    from flint.ui.monitor_source_gate import MonitorSourceGate
+
+    gate = MonitorSourceGate()
+    ctx = _FakeCtx(monitor_iface=None, nexmon_fw_active=False, c5_ready=True)
+    gate.check(ctx)
+    assert _wait_for(lambda: gate.blocked is False)
+    assert ctx.hal.c5_ready_links == ["grove"]
+
+
+def test_c5_pref_defaults_to_usb_link(tmp_path, monkeypatch):
+    monkeypatch.setattr(PrefsStore, "_path", lambda: tmp_path / "prefs.json")
+    PrefsStore.save(Prefs(monitor_source="c5"))
+    from flint.ui.monitor_source_gate import MonitorSourceGate
+
+    gate = MonitorSourceGate()
+    ctx = _FakeCtx(monitor_iface=None, nexmon_fw_active=False, c5_ready=True)
+    gate.check(ctx)
+    assert _wait_for(lambda: gate.blocked is False)
+    assert ctx.hal.c5_ready_links == ["usb"]
+
+
 def test_c5_pref_ignores_dongle_and_nexmon(tmp_path, monkeypatch):
     monkeypatch.setattr(PrefsStore, "_path", lambda: tmp_path / "prefs.json")
     PrefsStore.save(Prefs(monitor_source="c5"))
@@ -146,7 +175,7 @@ def test_c5_gate_checks_alternative_even_if_selected_probe_raises(tmp_path, monk
     from flint.ui.monitor_source_gate import MonitorSourceGate
 
     class BrokenC5Hal(_FakeHal):
-        def wifi_c5_ready(self):
+        def wifi_c5_ready(self, link="usb"):
             raise RuntimeError("serial port unavailable")
 
     class BrokenC5Ctx:

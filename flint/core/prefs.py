@@ -19,6 +19,7 @@ class Prefs:
     show_home: bool = True
     beep_enabled: bool = True
     monitor_source: str = "dongle"  # "dongle", "onboard" (nexmon), or "c5" (ESP32-C5 slave)
+    c5_link: str = "usb"  # "usb" or "grove" — which physical path wifi_c5_connect()/wifi_c5_ready() use to reach the C5 slave. Only meaningful when monitor_source == "c5"; see ADR-0043's Grove amendment.
     language: str = "en"  # gettext language code, e.g. "pt_BR"
 
     def resolve_theme(self):  # returns flint.ui.theme.Theme
@@ -71,6 +72,7 @@ class PrefsStore:
                 show_home=bool(data.get("show_home", True)),
                 beep_enabled=bool(data.get("beep_enabled", True)),
                 monitor_source=data.get("monitor_source", "dongle"),
+                c5_link=data.get("c5_link", "usb"),
                 language=str(data.get("language", "en")),
             )
         except Exception:

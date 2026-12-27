@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  flint\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-27 18:18+0800\n"
+"POT-Creation-Date: 2026-12-27 18:53+0800\n"
 "PO-Revision-Date: 2026-12-15 14:49-0300\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: pt_BR\n"
@@ -1290,6 +1290,9 @@ msgstr "Cancelar"
 msgid "Cannot move across devices"
 msgstr "Não é possível mover entre discos"
 
+msgid "Cap-Bus (LoRa/CC1101/NFC/GPS)"
+msgstr "Cap-Bus (LoRa/CC1101/NFC/GPS)"
+
 #, python-brace-format
 msgid "Cap: {capacity:.0f}G"
 msgstr "Tam.: {capacity:.0f}G"
@@ -1770,7 +1773,11 @@ msgid ""
 "OK      Toggle monitor / managed\n"
 "5       Detect adapters again\n"
 "6       Firmware\n"
+"7       (ESP32-C5 Slave only) Link: USB / Grove port\n"
 "ESC     Back to Status\n"
+"\n"
+"Grove port shares pins with any Cap-Bus module (LoRa/CC1101/NFC/GPS) —\n"
+"don't use both at once.\n"
 "\n"
 "# Controls — Firmware\n"
 "OK      Activate nexmon firmware\n"
@@ -1803,7 +1810,12 @@ msgstr ""
 "OK      Alternar monitor / gerenciado\n"
 "5       Detectar adaptadores novamente\n"
 "6       Firmware\n"
+"7       (somente Escravo ESP32-C5) Link: USB / Porta Grove\n"
 "ESC     Voltar ao status\n"
+"\n"
+"O Grove compartilha pinos com qualquer módulo Cap-Bus (LoRa/CC1101/NFC/"
+"GPS) —\n"
+"não use os dois ao mesmo tempo.\n"
 "\n"
 "# Controles — Firmware\n"
 "OK      Ativar firmware nexmon\n"
@@ -2708,6 +2720,10 @@ msgstr "Capturado! OK dá um nome; 4 tenta de novo."
 msgid "Grab Banners"
 msgstr "Capturar banners"
 
+# | msgid "Resolve"
+msgid "Grove port"
+msgstr "Porta Grove"
+
 # | msgid "PMKID Capture"
 msgid "HANDSHAKE CAPTURE"
 msgstr "CAPTURA DE HANDSHAKE"
@@ -3210,6 +3226,14 @@ msgstr "Licença"
 
 msgid "Limit reached. Send it, or save it."
 msgstr "Limite atingido. Envie ou salve."
+
+msgid "Link"
+msgstr "Link"
+
+# | msgid "Client MAC"
+#, python-brace-format
+msgid "Link: {link}"
+msgstr "Link: {link}"
 
 # | msgid "Whois"
 # | msgid "Wordlist"
@@ -5940,6 +5964,9 @@ msgstr "TEMPO {uptime}"
 msgid "URL"
 msgstr "URL"
 
+msgid "USB"
+msgstr "USB"
+
 msgid "USB DONGLE"
 msgstr "ADAPTADOR USB"
 
@@ -6407,6 +6434,9 @@ msgstr "sem escravo"
 msgid "none"
 msgstr "nenhum"
 
+msgid "not detected — check Grove wiring"
+msgstr "não detectado — verifique a fiação do Grove"
+
 msgid "not detected — check USB cable"
 msgstr "não detectado — verifique o cabo USB"
 
@@ -6451,6 +6481,9 @@ msgstr "leitor, plana e centralizada."
 
 msgid "ready — plug in over USB"
 msgstr "pronto — conecte via USB"
+
+msgid "ready — wired to Grove port"
+msgstr "pronto — conectado à porta Grove"
 
 msgid "reboot"
 msgstr "reinicialização"
@@ -6726,4 +6759,7 @@ msgstr "◄► ajusta a seleção"
 #, python-brace-format
 msgid "● {status}"
 msgstr "● {status}"
+
+msgid "⚠ Grove shares pins with"
+msgstr "⚠ O Grove compartilha pinos com:"
 

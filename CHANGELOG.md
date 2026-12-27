@@ -6,6 +6,46 @@ See [docs/releasing.md](docs/releasing.md) for how to generate entries.
 
 ---
 
+## [0.0.87] - 2026-12-27
+
+### Wi-Fi
+- **New:** The ESP32-C5 slave can now be reached over the Cardputer Zero's Grove port instead of only USB — toggle it in Settings → Monitor with the new "Link" option. Note: this can't be used at the same time as a LoRa, CC1101/NFC, or GPS add-on module, since they share the same physical connection
+
+---
+
+## [0.0.86] - 2026-12-27
+
+### Wi-Fi
+- **New:** Deauth and Kick attacks now work over the ESP32-C5 slave, with a continuous mode that keeps running until you stop it
+
+---
+
+## [0.0.85] - 2026-12-27
+
+### Wi-Fi
+- **Fixed:** The ESP32-C5 slave now actually captures packets — previously it connected successfully but never started listening, so scans would run forever without finding anything
+
+---
+
+## [0.0.84] - 2026-12-27
+
+### Wi-Fi
+- **Fixed:** Wi-Fi tools (Device Finder, Beacon Monitor, Evil Twin Detect, Human Detector, MAC Tracker, Multi-SSID Tracker, Probe Scan, Packet Monitor, Pwnagotchi) now actually work when the ESP32-C5 slave is selected as the monitor source, instead of incorrectly asking for a USB dongle
+
+---
+
+## [0.0.83] - 2026-12-27
+
+### Wi-Fi
+- **New:** Added a third Wi-Fi monitor mode source — an ESP32-C5 companion board — selectable right from Settings → Monitor, alongside the existing USB dongle and onboard options, with support for both 2.4GHz and 5GHz
+- **Improved:** The Monitor screen now shows your installed flint version, so you can confirm a fresh install actually took effect
+
+### Packaging
+- **Fixed:** The ESP32-C5 slave now installs with everything it needs to be detected over USB
+- **Fixed:** Reinstalling an update now always applies the new code, even when the version number hasn't changed
+
+---
+
 ## [0.0.82] - 2026-12-24
 
 ### Wi-Fi

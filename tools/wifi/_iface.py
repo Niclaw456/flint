@@ -38,6 +38,39 @@ def next_monitor_source(current: str) -> str:
         return MONITOR_SOURCE_CYCLE[0]
     return MONITOR_SOURCE_CYCLE[(idx + 1) % len(MONITOR_SOURCE_CYCLE)]
 
+
+# Prefs.c5_link: which physical path wifi_c5_connect()/wifi_c5_ready() use to
+# reach the C5 slave. Only shown/meaningful in Settings → Monitor when
+# source == "c5" (the Settings → Monitor "Link" slot, KEY4). See ADR-0043's
+# Grove amendment for the hardware story: the Grove port's data lines share
+# physical CM0 pins with the Cap-CC1101/NFC module's control lines (bench-
+# confirmed) and very likely with the GPS module on the Cap-LoRa cap too
+# (not bench-confirmed for this board) — "grove" must never be assumed safe
+# to combine with a Cap-Bus module plugged in at the same time.
+C5_LINK_CYCLE: tuple[str, ...] = ("usb", "grove")
+
+_C5_LINK_LABELS = {
+    "usb": N_('USB'),
+    "grove": N_('Grove port'),
+}
+
+
+def c5_link_label(link: str) -> str:
+    """Human-readable label for a Prefs.c5_link value. Falls back to the
+    "usb" label for an unrecognized value."""
+    return tr(_C5_LINK_LABELS.get(link, _C5_LINK_LABELS["usb"]))
+
+
+def next_c5_link(current: str) -> str:
+    """What the Settings → Monitor "Link" slot cycles `current` to: the next
+    entry in C5_LINK_CYCLE, wrapping around. Falls back to the cycle's first
+    entry for an unrecognized value, so cycling is always well-defined."""
+    try:
+        idx = C5_LINK_CYCLE.index(current)
+    except ValueError:
+        return C5_LINK_CYCLE[0]
+    return C5_LINK_CYCLE[(idx + 1) % len(C5_LINK_CYCLE)]
+
 # Non-overlapping 2.4GHz channels — this chip has no 5GHz radio. Dongle
 # sources already see every channel via airodump-ng's own hopping; onboard
 # nexmon has none of its own and otherwise sits on whatever channel wlan0
@@ -103,16 +136,19 @@ def enter_monitor_mode(ctx: Any, fallback: str) -> str:
     yet (the NexmonGate/MonitorSourceGate on the tool's own screen should
     have already caught that case, but this guards direct callers too).
     "c5" opens the serial link to the ESP32-C5 slave via
-    ctx.hal.wifi_c5_connect() and always returns the pseudo-interface "c5" —
-    the sentinel string every wifi_sniff_*/inject_* HAL method checks for to
-    take the serial-link path instead of a real kernel netdev.
+    ctx.hal.wifi_c5_connect() — over USB or the Grove port, per
+    Prefs.c5_link (see C5_LINK_CYCLE above) — and always returns the
+    pseudo-interface "c5": the sentinel string every wifi_sniff_*/inject_*
+    HAL method checks for to take the serial-link path instead of a real
+    kernel netdev.
     """
-    source = PrefsStore.load().monitor_source
+    prefs = PrefsStore.load()
+    source = prefs.monitor_source
     if source == "onboard":
         ctx.hal.wifi_nexmon_swap(True)
         return "wlan0"
     if source == "c5":
-        ctx.hal.wifi_c5_connect()
+        ctx.hal.wifi_c5_connect(link=prefs.c5_link)
         return "c5"
     return ctx.hal.wifi_monitor_mode(resolve_monitor_iface(ctx, fallback))
 
@@ -124,11 +160,12 @@ def monitor_source_ready(ctx: Any) -> bool:
     background-probed gate (MonitorGate / MonitorSourceGate).
     """
     try:
-        source = PrefsStore.load().monitor_source
+        prefs = PrefsStore.load()
+        source = prefs.monitor_source
         if source == "onboard":
             return bool(ctx.hal.wifi_nexmon_fw_active())
         if source == "c5":
-            return bool(ctx.hal.wifi_c5_ready())
+            return bool(ctx.hal.wifi_c5_ready(link=prefs.c5_link))
         return ctx.hal.wifi_monitor_iface() is not None
     except Exception:
         return False

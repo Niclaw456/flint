@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flint VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-27 18:18+0800\n"
+"POT-Creation-Date: 2026-12-27 18:53+0800\n"
 "PO-Revision-Date: 2026-12-16 11:01-0300\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_Hans_CN\n"
@@ -1183,6 +1183,9 @@ msgstr "取消"
 msgid "Cannot move across devices"
 msgstr "无法跨设备移动"
 
+msgid "Cap-Bus (LoRa/CC1101/NFC/GPS)"
+msgstr "Cap-Bus (LoRa/CC1101/NFC/GPS)"
+
 #, python-brace-format
 msgid "Cap: {capacity:.0f}G"
 msgstr "容量: {capacity:.0f}G"
@@ -1627,7 +1630,11 @@ msgid ""
 "OK      Toggle monitor / managed\n"
 "5       Detect adapters again\n"
 "6       Firmware\n"
+"7       (ESP32-C5 Slave only) Link: USB / Grove port\n"
 "ESC     Back to Status\n"
+"\n"
+"Grove port shares pins with any Cap-Bus module (LoRa/CC1101/NFC/GPS) —\n"
+"don't use both at once.\n"
 "\n"
 "# Controls — Firmware\n"
 "OK      Activate nexmon firmware\n"
@@ -1659,7 +1666,11 @@ msgstr ""
 "OK      切换监听 / 托管模式\n"
 "5       重新检测适配器\n"
 "6       固件\n"
+"7       （仅限 ESP32-C5 从机）链接：USB / Grove 接口\n"
 "ESC     返回状态页\n"
+"\n"
+"Grove 接口与任何 Cap-Bus 模块（LoRa/CC1101/NFC/GPS）共用引脚 ——\n"
+"请勿同时使用两者。\n"
 "\n"
 "# 操作 — 固件\n"
 "OK      激活 nexmon 固件\n"
@@ -2503,6 +2514,9 @@ msgstr "已捕获！OK 命名，4 重试。"
 msgid "Grab Banners"
 msgstr "抓取 Banner"
 
+msgid "Grove port"
+msgstr "Grove 接口"
+
 msgid "HANDSHAKE CAPTURE"
 msgstr "握手捕获"
 
@@ -2953,6 +2967,13 @@ msgstr "许可证"
 
 msgid "Limit reached. Send it, or save it."
 msgstr "已达上限。发送或保存它。"
+
+msgid "Link"
+msgstr "链接"
+
+#, python-brace-format
+msgid "Link: {link}"
+msgstr "链接: {link}"
 
 msgid "List"
 msgstr "列表"
@@ -5480,6 +5501,9 @@ msgstr "运行时长 {uptime}"
 msgid "URL"
 msgstr "URL"
 
+msgid "USB"
+msgstr "USB"
+
 msgid "USB DONGLE"
 msgstr "USB 网卡"
 
@@ -5915,6 +5939,9 @@ msgstr "没有从机"
 msgid "none"
 msgstr "无"
 
+msgid "not detected — check Grove wiring"
+msgstr "未检测到 — 请检查 Grove 接线"
+
 msgid "not detected — check USB cable"
 msgstr ""
 
@@ -5957,6 +5984,9 @@ msgstr "读卡器，平放居中。"
 
 msgid "ready — plug in over USB"
 msgstr ""
+
+msgid "ready — wired to Grove port"
+msgstr "就绪 — 已通过 Grove 接口连接"
 
 msgid "reboot"
 msgstr "重启"
@@ -6219,4 +6249,7 @@ msgstr "◄► 微调"
 #, python-brace-format
 msgid "● {status}"
 msgstr "● {status}"
+
+msgid "⚠ Grove shares pins with"
+msgstr "⚠ Grove 与以下模块共用引脚："
 

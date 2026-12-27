@@ -132,7 +132,7 @@ def test_onboard_pref_unavailable_when_firmware_not_active(tool, ctx, monkeypatc
 
 def test_c5_pref_fetches_slave_ready_state(tool, ctx, monkeypatch):
     PrefsStore.save(Prefs(monitor_source="c5"))
-    monkeypatch.setattr(ctx.hal, "wifi_c5_ready", lambda: True)
+    monkeypatch.setattr(ctx.hal, "wifi_c5_ready", lambda link="usb": True)
 
     tool.init(ctx)
     time.sleep(0.05)
@@ -149,7 +149,7 @@ def test_c5_pref_fetches_slave_ready_state(tool, ctx, monkeypatch):
 
 def test_c5_pref_unavailable_when_slave_not_ready(tool, ctx, monkeypatch):
     PrefsStore.save(Prefs(monitor_source="c5"))
-    monkeypatch.setattr(ctx.hal, "wifi_c5_ready", lambda: False)
+    monkeypatch.setattr(ctx.hal, "wifi_c5_ready", lambda link="usb": False)
 
     tool.init(ctx)
     time.sleep(0.05)
@@ -169,7 +169,7 @@ def test_c5_source_does_not_query_nexmon_or_dongle_iface(tool, ctx, monkeypatch)
     calls = []
     monkeypatch.setattr(ctx.hal, "wifi_nexmon_active", lambda: calls.append("nexmon") or False)
     monkeypatch.setattr(ctx.hal, "wifi_monitor_iface", lambda: calls.append("dongle") or None)
-    monkeypatch.setattr(ctx.hal, "wifi_c5_ready", lambda: True)
+    monkeypatch.setattr(ctx.hal, "wifi_c5_ready", lambda link="usb": True)
 
     tool.init(ctx)
     assert _wait_for(lambda: tool._radio_probed and tool._firmware_probed)
@@ -185,7 +185,7 @@ def test_c5_source_key1_in_monitor_view_does_not_toggle_adapter(tool, ctx, monke
     # are what would normally toggle a dongle adapter, and _monitor_view.py
     # must treat "c5" the same as "onboard": no adapter list to act on.
     PrefsStore.save(Prefs(monitor_source="c5"))
-    monkeypatch.setattr(ctx.hal, "wifi_c5_ready", lambda: True)
+    monkeypatch.setattr(ctx.hal, "wifi_c5_ready", lambda link="usb": True)
 
     tool.init(ctx)
     assert _wait_for(lambda: tool._radio_probed and tool._firmware_probed)
@@ -214,7 +214,7 @@ def test_monitor_view_renders_in_onboard_mode_without_raising(tool, ctx, monkeyp
 
 def test_monitor_view_renders_in_c5_mode_without_raising(tool, ctx, monkeypatch):
     PrefsStore.save(Prefs(monitor_source="c5"))
-    monkeypatch.setattr(ctx.hal, "wifi_c5_ready", lambda: True)
+    monkeypatch.setattr(ctx.hal, "wifi_c5_ready", lambda link="usb": True)
 
     tool.init(ctx)
     time.sleep(0.05)
@@ -225,6 +225,114 @@ def test_monitor_view_renders_in_c5_mode_without_raising(tool, ctx, monkeypatch)
     draw = ScaledDraw(img)
     tool.render(draw, img, Theme())  # must not raise
     tool.deinit(ctx)
+
+
+def test_monitor_view_renders_in_c5_grove_mode_without_raising(tool, ctx, monkeypatch):
+    # The Grove warning block (⚠ Grove shares pins with Cap-Bus...) is its
+    # own render branch (_monitor_view.py) — exercise it directly, not just
+    # the plain USB-link c5 render path above.
+    PrefsStore.save(Prefs(monitor_source="c5", c5_link="grove"))
+    monkeypatch.setattr(ctx.hal, "wifi_c5_ready", lambda link="usb": True)
+
+    tool.init(ctx)
+    time.sleep(0.05)
+    tool.on_key(ctx, "KEY3")
+    time.sleep(0.1)
+
+    img = Image.new("RGB", (320, 170))
+    draw = ScaledDraw(img)
+    tool.render(draw, img, Theme())  # must not raise
+    tool.deinit(ctx)
+
+
+def test_link_slot_toggles_pref_to_grove_when_source_is_c5(tool, ctx, monkeypatch):
+    # KEY4 "Link" only appears/does anything when the C5 source is selected
+    # (ADR-0043's Grove amendment) — mirrors test_source_slot_toggles_pref_to_onboard's
+    # shape for the KEY1 "Source" slot.
+    PrefsStore.save(Prefs(monitor_source="c5"))
+    monkeypatch.setattr(ctx.hal, "wifi_c5_ready", lambda link="usb": True)
+
+    tool.init(ctx)
+    time.sleep(0.05)
+    tool.on_key(ctx, "KEY3")  # go to monitor view
+    assert tool.on_key(ctx, "KEY4") is None
+    assert PrefsStore.load().c5_link == "grove"
+    tool.deinit(ctx)
+
+
+def test_link_slot_cycles_back_to_usb(tool, ctx, monkeypatch):
+    PrefsStore.save(Prefs(monitor_source="c5"))
+    monkeypatch.setattr(ctx.hal, "wifi_c5_ready", lambda link="usb": True)
+
+    tool.init(ctx)
+    time.sleep(0.05)
+    tool.on_key(ctx, "KEY3")
+    tool.on_key(ctx, "KEY4")
+    assert PrefsStore.load().c5_link == "grove"
+    tool.on_key(ctx, "KEY4")
+    assert PrefsStore.load().c5_link == "usb"
+    tool.deinit(ctx)
+
+
+def test_link_slot_is_noop_when_source_is_not_c5(tool, ctx):
+    # KEY4 must not touch Prefs.c5_link at all while a non-c5 source is
+    # selected — it has no on-screen "Link" slot to press in that state.
+    PrefsStore.save(Prefs(monitor_source="dongle"))
+
+    tool.init(ctx)
+    time.sleep(0.05)
+    tool.on_key(ctx, "KEY3")
+    assert tool.on_key(ctx, "KEY4") is None
+    assert PrefsStore.load().c5_link == "usb"
+    tool.deinit(ctx)
+
+
+def test_link_slot_pref_is_loaded_after_reopening_settings(tool, ctx, monkeypatch):
+    PrefsStore.save(Prefs(monitor_source="c5"))
+    monkeypatch.setattr(ctx.hal, "wifi_c5_ready", lambda link="usb": True)
+
+    tool.init(ctx)
+    time.sleep(0.05)
+    tool.on_key(ctx, "KEY3")
+    tool.on_key(ctx, "KEY4")
+    assert PrefsStore.load().c5_link == "grove"
+    tool.deinit(ctx)
+
+    from tools.wifi.wifi_manager import WifiManagerTool
+    reopened = WifiManagerTool()
+    reopened.init(ctx)
+    deadline = time.monotonic() + 1.0
+    while time.monotonic() < deadline and not reopened._snapshot()["probed"]:
+        time.sleep(0.01)
+
+    assert reopened._snapshot()["c5_link"] == "grove"
+    reopened.deinit(ctx)
+
+
+def test_snapshot_includes_c5_link_matching_prefs(tool, ctx, monkeypatch):
+    PrefsStore.save(Prefs(monitor_source="c5", c5_link="grove"))
+    monkeypatch.setattr(ctx.hal, "wifi_c5_ready", lambda link="usb": True)
+
+    tool.init(ctx)
+    time.sleep(0.05)
+    tool.on_key(ctx, "KEY3")
+    assert _wait_for(lambda: tool._snapshot()["monitor_probed"])
+
+    assert tool._snapshot()["c5_link"] == "grove"
+    tool.deinit(ctx)
+
+
+def test_snapshot_c5_link_resets_to_usb_default_after_deinit(tool, ctx, monkeypatch):
+    PrefsStore.save(Prefs(monitor_source="c5", c5_link="grove"))
+    monkeypatch.setattr(ctx.hal, "wifi_c5_ready", lambda link="usb": True)
+
+    tool.init(ctx)
+    time.sleep(0.05)
+    tool.on_key(ctx, "KEY3")
+    assert _wait_for(lambda: tool._snapshot()["monitor_probed"])
+    tool.deinit(ctx)
+
+    assert tool._snapshot()["c5_link"] == "usb"
 
 
 def test_initial_probe_skips_optional_monitor_probes(

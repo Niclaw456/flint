@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flint VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-27 18:18+0800\n"
+"POT-Creation-Date: 2026-12-27 18:53+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -988,6 +988,9 @@ msgstr ""
 msgid "Cannot move across devices"
 msgstr ""
 
+msgid "Cap-Bus (LoRa/CC1101/NFC/GPS)"
+msgstr ""
+
 #, python-brace-format
 msgid "Cap: {capacity:.0f}G"
 msgstr ""
@@ -1331,7 +1334,11 @@ msgid ""
 "OK      Toggle monitor / managed\n"
 "5       Detect adapters again\n"
 "6       Firmware\n"
+"7       (ESP32-C5 Slave only) Link: USB / Grove port\n"
 "ESC     Back to Status\n"
+"\n"
+"Grove port shares pins with any Cap-Bus module (LoRa/CC1101/NFC/GPS) —\n"
+"don't use both at once.\n"
 "\n"
 "# Controls — Firmware\n"
 "OK      Activate nexmon firmware\n"
@@ -2097,6 +2104,9 @@ msgstr ""
 msgid "Grab Banners"
 msgstr ""
 
+msgid "Grove port"
+msgstr ""
+
 msgid "HANDSHAKE CAPTURE"
 msgstr ""
 
@@ -2518,6 +2528,13 @@ msgid "License"
 msgstr ""
 
 msgid "Limit reached. Send it, or save it."
+msgstr ""
+
+msgid "Link"
+msgstr ""
+
+#, python-brace-format
+msgid "Link: {link}"
 msgstr ""
 
 msgid "List"
@@ -4879,6 +4896,9 @@ msgstr ""
 msgid "URL"
 msgstr ""
 
+msgid "USB"
+msgstr ""
+
 msgid "USB DONGLE"
 msgstr ""
 
@@ -5304,6 +5324,9 @@ msgstr ""
 msgid "none"
 msgstr ""
 
+msgid "not detected — check Grove wiring"
+msgstr ""
+
 msgid "not detected — check USB cable"
 msgstr ""
 
@@ -5345,6 +5368,9 @@ msgid "reader, flat and centered."
 msgstr ""
 
 msgid "ready — plug in over USB"
+msgstr ""
+
+msgid "ready — wired to Grove port"
 msgstr ""
 
 msgid "reboot"
@@ -5608,5 +5634,8 @@ msgstr ""
 
 #, python-brace-format
 msgid "● {status}"
+msgstr ""
+
+msgid "⚠ Grove shares pins with"
 msgstr ""
 

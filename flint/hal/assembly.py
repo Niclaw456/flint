@@ -172,7 +172,14 @@ def build_real_subhals(profile) -> dict:
         lora_hal = MockLoraHAL()
 
     return dict(
-        wifi    = RealWifiHAL(exec_fn=sys_hal.exec),
+        # Grove port support (ADR-0043's Grove amendment): wifi gets the
+        # same shared_gpio instance as rf_hal/nfc_hal/lora_hal above, for
+        # the same reason (one gpiochip0 handle, not several fighting over
+        # it) — see RealWifiHAL's own "Grove port" comment for what it
+        # does and does NOT protect against. profile.grove_pins is None on
+        # boards with no Grove port (rpi3b/rpi3b_eink), in which case
+        # wifi_c5_connect(link="grove") simply raises.
+        wifi    = RealWifiHAL(exec_fn=sys_hal.exec, gpio=shared_gpio, grove_pins=profile.grove_pins),
         bt      = RealBtHAL(exec_fn=sys_hal.exec),
         ir      = ir_hal,
         sound   = RealSoundHAL(exec_fn=sys_hal.exec),

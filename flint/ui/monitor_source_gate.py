@@ -62,7 +62,9 @@ class MonitorSourceGate:
         if self._checking:
             return
         self._checking = True
-        source = PrefsStore.load().monitor_source
+        prefs = PrefsStore.load()
+        source = prefs.monitor_source
+        link = prefs.c5_link
         self._source = source
 
         def _probe() -> None:
@@ -70,7 +72,7 @@ class MonitorSourceGate:
                 if source == "onboard":
                     available = bool(ctx.hal.wifi_nexmon_fw_active())
                 elif source == "c5":
-                    available = bool(ctx.hal.wifi_c5_ready())
+                    available = bool(ctx.hal.wifi_c5_ready(link=link))
                 else:
                     available = ctx.hal.wifi_monitor_iface() is not None
             except Exception:

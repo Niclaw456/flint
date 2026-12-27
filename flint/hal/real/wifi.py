@@ -6,7 +6,7 @@ import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Callable, Iterator
+from typing import Any, Callable, Iterator
 
 from flint.core.errors import FlintHWUnavailableError
 from flint.hal.ports import WifiPort
@@ -14,6 +14,13 @@ from flint.hal.real._c5_link import C5Link
 from flint.hal.real._privileged import helper
 
 ExecFn = Callable[[list[str]], tuple[int, str]]
+
+# How long to let the Grove port's 5V rail (FSW7227 U22, switched by
+# G17_GROVE_EN) settle before trusting a serial port opened on it. Not a
+# measured value (unlike cap_power.py's _ANTENNA_I2C_SETTLE_S) — there is
+# no bench data for this rail yet — just a conservative guess for a simple
+# load switch. Revisit once a C5 slave has actually been tested on Grove.
+_GROVE_POWER_SETTLE_S = 0.1
 
 # Where the package installs the nexmon-patched artifact (downgraded to
 # 7.95.49, the only build nexmon publishes a monitor-mode patch for — see
@@ -124,15 +131,23 @@ class RealWifiHAL(WifiPort):
         nexmon_fw_path: str = _NEXMON_FW_PATH,
         live_fw_path: str = _LIVE_FW_PATH,
         boot_time_fn: Callable[[], float] = _system_boot_time,
+        gpio: Any = None,          # LinuxGpioPort | None — shared with RF/NFC/LoRa, see assembly.py
+        grove_pins: Any = None,    # GrovePins | None — None on a board with no Grove port
     ) -> None:
         self._exec = exec_fn
         self._nexmon_fw_path = nexmon_fw_path
         self._live_fw_path = live_fw_path
         self._boot_time_fn = boot_time_fn
+        self._gpio = gpio
+        self._grove_pins = grove_pins
         # C5 slave (see "C5 slave" section below): one link at a time,
         # opened lazily on first use and torn down by c5_disconnect().
         self._c5_lock = threading.Lock()
         self._c5: "C5Link | None" = None
+        # Which path the currently-open self._c5 was opened over ("usb" or
+        # "grove") — c5_disconnect() needs this to know whether to also
+        # power the Grove rail back down. Meaningless while self._c5 is None.
+        self._c5_link_mode: str = "usb"
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -987,10 +1002,27 @@ class RealWifiHAL(WifiPort):
     # _c5_require_link()/_c5_sniff_loop()/_c5_send_raw() below.
     # ------------------------------------------------------------------
 
-    def c5_ready(self) -> bool:
+    def c5_ready(self, link: str = "usb") -> bool:
         with self._c5_lock:
             if self._c5 is not None:
                 return True
+        if link == "grove":
+            try:
+                self._grove_enable()
+            except FlintHWUnavailableError:
+                return False
+            try:
+                probe = C5Link.open(port=self._grove_port())
+            except FlintHWUnavailableError:
+                return False
+            else:
+                probe.close()
+                return True
+            finally:
+                # A ready-check is explicitly transient (see this method's
+                # base.py docstring) — don't leave the rail hot just because
+                # something briefly answered PING on it.
+                self._grove_disable()
         try:
             probe = C5Link.open()
         except FlintHWUnavailableError:
@@ -998,11 +1030,19 @@ class RealWifiHAL(WifiPort):
         probe.close()
         return True
 
-    def c5_connect(self) -> None:
+    def c5_connect(self, link: str = "usb") -> None:
         with self._c5_lock:
             if self._c5 is not None:
                 return
-            link = C5Link.open()
+            if link == "grove":
+                self._grove_enable()
+                try:
+                    opened = C5Link.open(port=self._grove_port())
+                except Exception:
+                    self._grove_disable()
+                    raise
+            else:
+                opened = C5Link.open()
             # The slave firmware only reports captured packets once it's
             # been explicitly told "SNIFF 1" (see docs/c5-slave-protocol.md
             # and c5-slave/src/main.cpp's cmd_sniff()) — esp_wifi_set_
@@ -1016,15 +1056,18 @@ class RealWifiHAL(WifiPort):
             # instead of repeating it (and its SNIFF 0 counterpart) at each
             # of the half-dozen call sites that read from this link.
             try:
-                reply = link.command("SNIFF 1")
+                reply = opened.command("SNIFF 1")
                 if not reply.startswith("OK"):
                     raise FlintHWUnavailableError(
                         f"C5 slave rejected SNIFF 1: {reply}"
                     )
             except Exception:
-                link.close()
+                opened.close()
+                if link == "grove":
+                    self._grove_disable()
                 raise
-            self._c5 = link
+            self._c5 = opened
+            self._c5_link_mode = link
 
     def c5_disconnect(self) -> None:
         with self._c5_lock:
@@ -1051,6 +1094,72 @@ class RealWifiHAL(WifiPort):
                     pass
                 self._c5.close()
                 self._c5 = None
+                if self._c5_link_mode == "grove":
+                    self._grove_disable()
+                self._c5_link_mode = "usb"
+
+    # -- Grove port (ADR-0043's Grove amendment) ---------------------------
+    #
+    # These three only ever touch the two Grove-specific GPIO lines
+    # (mode_select_gpio, enable_gpio) — never the Cap-Bus SPI/IRQ lines
+    # RealRfHAL/RealNfcHAL/RealLoraHAL use, even though they share the same
+    # `gpio` object (assembly.py passes one LinuxGpio instance to all of
+    # them, same reasoning as RF/NFC's shared instance — see assembly.py's
+    # comment on that). That sharing avoids a *second* `gpiochip0` handle
+    # fighting over lines RF/NFC/LoRa already hold, but it does NOT detect
+    # or prevent the actual conflict: Grove's UART (opened via
+    # self._grove_port(), a serial device node, not a gpiod line) and a
+    # Cap-Bus module's own pins are wired to the same physical CM0 pins at
+    # the hardware level (see GrovePins' docstring). No software check here
+    # can catch that — it's the user's job to not have both at once. The
+    # Settings → Monitor screen shows a permanent warning about this
+    # whenever "Grove port" is selected, for exactly that reason.
+
+    def _grove_port(self) -> str:
+        if self._grove_pins is None:
+            raise FlintHWUnavailableError(
+                "this board has no Grove port wiring configured"
+            )
+        return self._grove_pins.uart_port
+
+    def _grove_enable(self) -> None:
+        """Switch the Grove port to UART mode and power its 5V rail.
+
+        Raises FlintHWUnavailableError if this board has no Grove GPIO
+        wiring configured (no `gpio` or no `grove_pins` — e.g. rpi3b).
+        """
+        if self._gpio is None or self._grove_pins is None:
+            raise FlintHWUnavailableError(
+                "this board has no Grove port GPIO wiring configured"
+            )
+        pins = self._grove_pins
+        self._gpio.request_output(pins.mode_select_gpio, False)  # LOW = UART
+        self._gpio.request_output(pins.enable_gpio, True)        # rail on
+        time.sleep(_GROVE_POWER_SETTLE_S)
+
+    def _grove_disable(self) -> None:
+        """Power the Grove port's 5V rail back off and release its lines.
+
+        Best-effort and always safe to call (mirrors c5_disconnect()'s own
+        "STOP"/"SNIFF 0" best-effort teardown) — never raises, since this
+        runs from error paths and from disconnect(), where a GPIO failure
+        shouldn't stop the rest of teardown.
+        """
+        if self._gpio is None or self._grove_pins is None:
+            return
+        pins = self._grove_pins
+        try:
+            self._gpio.set_value(pins.enable_gpio, False)
+        except Exception:
+            pass
+        try:
+            self._gpio.release(pins.enable_gpio)
+        except Exception:
+            pass
+        try:
+            self._gpio.release(pins.mode_select_gpio)
+        except Exception:
+            pass
 
     def c5_set_channel(self, channel: int) -> None:
         link = self._c5_require_link()

@@ -312,18 +312,31 @@ class FlintHAL(ABC):
     # ------------------------------------------------------------------
 
     @abstractmethod
-    def wifi_c5_ready(self) -> bool:
+    def wifi_c5_ready(self, link: str = "usb") -> bool:
         """True if an ESP32-C5 slave is plugged in and answering PING.
 
         A live probe (opens/pings the serial port), not a cached flag —
         same philosophy as wifi_monitor_iface() (ADR-0018): a flag can go
         stale, a probe cannot.
+
+        `link` is Prefs.c5_link ("usb", the default, or "grove" — see
+        tools/wifi/_iface.py's C5_LINK_CYCLE and ADR-0043's Grove
+        amendment): which physical path to probe. "grove" briefly powers
+        the Grove port's 5V rail for the probe and switches it back off
+        afterwards if nothing answered — it does not leave the rail on.
         """
         ...
 
     @abstractmethod
-    def wifi_c5_connect(self) -> None:
+    def wifi_c5_connect(self, link: str = "usb") -> None:
         """Open the serial link to the ESP32-C5 slave and start its sniffer.
+
+        `link` ("usb" or "grove", see wifi_c5_ready above) selects which
+        physical path to open. "grove" first switches the Grove port to
+        UART mode and powers its 5V rail — raising FlintHWUnavailableError
+        if this board has no Grove wiring configured (BoardProfile.
+        grove_pins is None) — before opening the serial port; the rail is
+        switched back off by wifi_c5_disconnect() or if this fails partway.
 
         Raises FlintHWUnavailableError if no slave is found or it doesn't
         answer the handshake.
@@ -332,7 +345,13 @@ class FlintHAL(ABC):
 
     @abstractmethod
     def wifi_c5_disconnect(self) -> None:
-        """Stop the slave's sniffer and close the serial link."""
+        """Stop the slave's sniffer and close the serial link.
+
+        If the link was opened over the Grove port (wifi_c5_connect(link=
+        "grove")), this also switches the Grove port's 5V rail back off —
+        symmetric with what connect() turned on, and safe even if another
+        Cap-Bus module's HAL still holds other GPIO lines (this only ever
+        touches the two Grove-specific ones)."""
         ...
 
     @abstractmethod
