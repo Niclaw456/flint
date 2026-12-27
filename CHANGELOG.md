@@ -6,6 +6,14 @@ See [docs/releasing.md](docs/releasing.md) for how to generate entries.
 
 ---
 
+## [0.0.92] - 2026-12-27
+
+### Wi-Fi
+- **Fixed:** Beacon Spam now shows a clear "needs a USB Wi-Fi dongle" screen when no dongle is connected, instead of defaulting to the wrong interface (eth0) and failing with "Starting OSDEP failed". Beacon Spam drives the mdk4 tool, which needs a real monitor-mode adapter — the ESP32-C5 slave is a serial link, not a network interface, so it can't be used for this attack. The screen points you to Wi-Fi › Settings for the dongle options.
+- **Improved:** The Deauth target-AP picker now scans in two phases — a short sweep with a radar animation and a live "found N networks" count, then a frozen, scrollable list you pick from — instead of updating the list in real time. This removes the lag from the list reshuffling while you try to select, and frees the C5 connection during the pick. **Skip** jumps to the results early; **Rescan** runs the sweep again.
+
+---
+
 ## [0.0.91] - 2026-12-27
 
 ### Packaging

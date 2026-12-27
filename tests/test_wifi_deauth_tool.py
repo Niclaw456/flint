@@ -516,10 +516,14 @@ def test_scan_pick_fills_bssid_and_returns_to_config(tool, ctx, monkeypatch):
     # Open the scan view and simulate a completed scan.
     tool._start_ap_scan(ctx)
     assert tool.current_view == "SCAN"
+    assert tool._scan_phase == "scanning"
     tool._scan_aps = [
         {"bssid": "AA:BB:CC:DD:EE:FF", "ssid": "HomeNet", "channel": 6},
         {"bssid": "11:22:33:44:55:66", "ssid": "Other", "channel": 11},
     ]
+    # Finish the scan (deadline reached or Skip pressed) -> frozen results list.
+    tool._finish_scan()
+    assert tool._scan_phase == "results"
     tool._scan_cursor = 1
     tool.on_key(ctx, "OK")  # pick the selected AP
     assert tool.current_view == "CONFIG"
@@ -527,12 +531,56 @@ def test_scan_pick_fills_bssid_and_returns_to_config(tool, ctx, monkeypatch):
     tool.deinit(ctx)
 
 
-def test_scan_render_does_not_raise_while_scanning(tool, ctx, monkeypatch):
+def test_scan_ok_while_scanning_finishes_early(tool, ctx, monkeypatch):
+    """OK during the scanning animation jumps straight to the results list
+    instead of picking — the user shouldn't have to wait out the full window."""
+    monkeypatch.setattr(tool, "_scan_worker", lambda _ctx: None)
+    tool.init(ctx)
+    tool.on_key(ctx, "OK")  # -> CONFIG
+    tool._start_ap_scan(ctx)
+    assert tool._scan_phase == "scanning"
+    tool.on_key(ctx, "OK")  # finish early
+    assert tool._scan_phase == "results"
+    assert tool.current_view == "SCAN"  # still on the picker, now showing the list
+    tool.deinit(ctx)
+
+
+def test_scan_rescan_from_results_restarts_scan(tool, ctx, monkeypatch):
+    from pixie.keys import KEY2
+    monkeypatch.setattr(tool, "_scan_worker", lambda _ctx: None)
+    tool.init(ctx)
+    tool.on_key(ctx, "OK")  # -> CONFIG
+    tool._start_ap_scan(ctx)
+    tool._finish_scan()
+    assert tool._scan_phase == "results"
+    tool.on_key(ctx, KEY2)  # Rescan
+    assert tool._scan_phase == "scanning"
+    tool.deinit(ctx)
+
+
+def test_finish_scan_sorts_strongest_first(tool, ctx, monkeypatch):
+    monkeypatch.setattr(tool, "_scan_worker", lambda _ctx: None)
+    tool.init(ctx)
+    tool._start_ap_scan(ctx)
+    tool._scan_aps = [
+        {"bssid": "AA:BB:CC:DD:EE:FF", "ssid": "Weak", "channel": 6, "rssi": -80},
+        {"bssid": "11:22:33:44:55:66", "ssid": "Strong", "channel": 11, "rssi": -40},
+    ]
+    tool._finish_scan()
+    assert tool._scan_aps[0]["ssid"] == "Strong"
+    tool.deinit(ctx)
+
+
+def test_scan_render_does_not_raise_in_both_phases(tool, ctx, monkeypatch):
     monkeypatch.setattr(tool, "_scan_worker", lambda _ctx: None)
     tool.init(ctx)
     tool.on_key(ctx, "OK")
     tool._start_ap_scan(ctx)
-    _render(tool)  # empty list -> "Scanning..." must not raise
+    _render(tool)  # scanning phase: radar + progress, empty count -> must not raise
     tool._scan_aps = [{"bssid": "AA:BB:CC:DD:EE:FF", "ssid": "HomeNet", "channel": 6}]
-    _render(tool)  # list render must not raise
+    _render(tool)  # scanning phase with a count
+    tool._finish_scan()
+    _render(tool)  # results phase: frozen table -> must not raise
+    tool._scan_aps = []
+    _render(tool)  # results phase, empty state -> must not raise
     tool.deinit(ctx)

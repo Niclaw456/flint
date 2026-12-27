@@ -17,6 +17,8 @@ from flint.ui.key_hints import render_key_hints, render_action_bar, ACTION_BAR_H
 from pixie.keys import KEY1, KEY2
 from pixie.screens.warning_screen import WarningScreen
 from pixie.widgets.scrollable_table import ScrollableTable
+from pixie.widgets.progress_bar import ProgressBar
+from pixie.widgets.radar_pulse import RadarPulse
 from pixie.layout import text_row_height
 from tools.wifi._iface import (
     enter_monitor_mode,
@@ -34,6 +36,11 @@ _AP_COL_WIDTHS = [150, 118, 28]
 # Matches ScrollableTable's own per-row height so the scroll clamp below can
 # work out how many rows are visible (it reserves one row for the header).
 _SCAN_ROW_H = text_row_height(Theme().font_size_xs)
+# AP picker runs in two phases: sweep quietly for this many seconds while a
+# radar animation plays (no list churn on screen → no lag, and the single C5
+# serial link isn't fighting a per-frame table rebuild), then freeze the
+# results into a static, scrollable list the user picks from. See ADR-0043.
+_SCAN_DURATION_S = 8.0
 
 
 class _DeauthParamScreen(ParamScreen):
@@ -103,6 +110,9 @@ class WifiDeauth(NavigationMixin):
         self._scan_scroll = 0
         self._scan_error: str | None = None
         self._scan_table: ScrollableTable | None = None
+        # "scanning" = sweep running + radar animation; "results" = frozen list.
+        self._scan_phase: str = "scanning"
+        self._scan_deadline: float = 0.0
 
     def init(self, ctx: Any) -> None:
         self._gate.check(ctx)
@@ -274,19 +284,40 @@ class WifiDeauth(NavigationMixin):
     # ------------------------------------------------------------------
 
     def _start_ap_scan(self, ctx: Any) -> None:
-        if self._scan_thread is not None and self._scan_thread.is_alive():
-            return  # already scanning
+        # Make sure any previous sweep is fully torn down first, so two sweeps
+        # never share the single C5 serial link (also the Rescan path).
+        self._stop_ap_scan()
         self._scan_aps = []
         self._scan_cursor = 0
         self._scan_scroll = 0
         self._scan_error = None
         self._scan_table = None
+        self._scan_phase = "scanning"
+        self._scan_deadline = time.monotonic() + _SCAN_DURATION_S
         self._scan_stop = threading.Event()
-        self._nav_push("SCAN")
+        if self.current_view != "SCAN":
+            self._nav_push("SCAN")
         self._scan_thread = threading.Thread(
             target=self._scan_worker, args=(ctx,), daemon=True
         )
         self._scan_thread.start()
+
+    def _scan_tick(self) -> None:
+        """Flip from the scanning animation to the frozen results list once the
+        scan window elapses. Called from render()/on_key() — never blocks."""
+        if self._scan_phase == "scanning" and time.monotonic() >= self._scan_deadline:
+            self._finish_scan()
+
+    def _finish_scan(self) -> None:
+        """Stop the sweep (non-blocking — the worker tears its own monitor
+        session down) and freeze the results, strongest signal first."""
+        self._scan_stop.set()
+        aps = list(self._scan_aps)
+        aps.sort(key=lambda ap: ap.get("rssi", -999), reverse=True)
+        self._scan_aps = aps
+        self._scan_cursor = 0
+        self._scan_scroll = 0
+        self._scan_phase = "results"
 
     def _scan_worker(self, ctx: Any) -> None:
         """Collect nearby APs from beacons over the configured monitor source.
@@ -338,10 +369,20 @@ class WifiDeauth(NavigationMixin):
         self._scan_thread = None
 
     def _on_key_scan(self, ctx: Any, key: str) -> str | None:
-        aps = list(self._scan_aps)
+        self._scan_tick()
         if key == "BACK":
             self._stop_ap_scan()
             return self._nav_pop()
+        if self._scan_phase == "scanning":
+            # OK / Skip ends the wait early, showing whatever was found so far.
+            if key in ("OK", KEY1):
+                self._finish_scan()
+            return None
+        # Results phase: scroll the frozen list and pick, or rescan.
+        if key == KEY2:
+            self._start_ap_scan(ctx)
+            return None
+        aps = list(self._scan_aps)
         if not aps:
             return None
         if self._scan_cursor >= len(aps):
@@ -359,27 +400,66 @@ class WifiDeauth(NavigationMixin):
             return self._nav_pop()
         return None
 
-    def _scan_action_bar(self, c: ScaledDraw, img) -> None:
-        caps = self._ctx.capabilities if self._ctx else None
-        render_action_bar(
-            c, img, [tr('Use')],
-            base_centers=caps.action_slot_centers if caps else None,
-            key_labels=caps.action_slot_key_labels if caps else None,
-        )
-
     def _render_scan(self, c: ScaledDraw, img, _t: Theme) -> None:
-        self._render_header(c, img, tr('PICK TARGET AP'), _t)
+        self._scan_tick()
+        if self._scan_phase == "scanning":
+            self._render_scanning(c, img, _t)
+        else:
+            self._render_results(c, img, _t)
+
+    def _render_scanning(self, c: ScaledDraw, img, _t: Theme) -> None:
+        """Phase 1: radar animation + a progress bar toward the scan deadline,
+        and a live count. No list is drawn yet, so nothing churns on screen."""
+        self._render_header(c, img, tr('SCANNING'), _t)
         font_sm = _default_font(_t.font_size_xs)
-        aps = list(self._scan_aps)
+        caps = self._ctx.capabilities if self._ctx else None
         y = _HEADER_H + 6
 
         if self._scan_error:
             c.text((4, y), tr('ERR: {value_0}').format(value_0=self._scan_error[:44]), fill=ERROR, font=font_sm)
-            self._scan_action_bar(c, img)
+            render_action_bar(
+                c, img, [tr('Skip')],
+                base_centers=caps.action_slot_centers if caps else None,
+                key_labels=caps.action_slot_key_labels if caps else None,
+            )
             return
+
+        radar_h = 58
+        RadarPulse(phase=(time.monotonic() * 0.6) % 1.0, outward=True).render(
+            c, img, (img.width // 2 - radar_h // 2, y, radar_h, radar_h)
+        )
+        bar_y = y + radar_h + 4
+        remaining = max(0.0, self._scan_deadline - time.monotonic())
+        frac = 1.0 - (remaining / _SCAN_DURATION_S if _SCAN_DURATION_S else 0.0)
+        ProgressBar(fraction=frac).render(c, img, (20, bar_y, img.width - 40, 6))
+        count = tr('Found {n} networks...').format(n=len(self._scan_aps))
+        c.text((20, bar_y + 11), count, fill=_t.muted, font=font_sm)
+        render_action_bar(
+            c, img, [tr('Skip')],
+            base_centers=caps.action_slot_centers if caps else None,
+            key_labels=caps.action_slot_key_labels if caps else None,
+        )
+
+    def _render_results(self, c: ScaledDraw, img, _t: Theme) -> None:
+        """Phase 2: the frozen, scrollable AP list. Nothing mutates it now, so
+        scrolling stays smooth and the serial link is idle."""
+        self._render_header(c, img, tr('PICK TARGET AP'), _t)
+        font_sm = _default_font(_t.font_size_xs)
+        caps = self._ctx.capabilities if self._ctx else None
+        aps = list(self._scan_aps)
+        y = _HEADER_H + 6
+
+        def _results_bar() -> None:
+            render_action_bar(
+                c, img, [tr('Use'), tr('Rescan')],
+                base_centers=caps.action_slot_centers if caps else None,
+                key_labels=caps.action_slot_key_labels if caps else None,
+            )
+
         if not aps:
-            c.text((4, y), tr('Scanning for networks...'), fill=_t.muted, font=font_sm)
-            self._scan_action_bar(c, img)
+            c.text((4, y), tr('No networks found.'), fill=_t.muted, font=font_sm)
+            c.text((4, y + 14), tr('Move closer and rescan.'), fill=_t.muted, font=font_sm)
+            _results_bar()
             return
 
         if self._scan_cursor >= len(aps):
@@ -408,7 +488,7 @@ class WifiDeauth(NavigationMixin):
             scroll_offset=self._scan_scroll,
         )
         self._scan_table.render(c, img, (4, y, img.width - 8, rect_h))
-        self._scan_action_bar(c, img)
+        _results_bar()
 
     def _on_key_status(self, ctx: Any, key: str) -> str | None:
         if key == "OK":

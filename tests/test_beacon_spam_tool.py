@@ -382,3 +382,39 @@ def test_deinit_cleans_up_tmp_file(tool, ctx):
     assert Path(path).exists()
     tool.deinit(ctx)
     assert not Path(path).exists()
+
+
+# ---------------------------------------------------------------------------
+# Dongle gate (Beacon Spam drives mdk4 — needs a real monitor-mode netdev,
+# not the serial C5 or onboard nexmon). See _c5_link / MonitorGate.
+# ---------------------------------------------------------------------------
+
+def test_blocked_when_no_monitor_dongle(tool, ctx):
+    """With no monitor-capable adapter, the gate blocks instead of running
+    mdk4 on eth0 and failing with 'Starting OSDEP failed'."""
+    with unittest.mock.patch.object(ctx.hal, "wifi_monitor_iface", lambda: None):
+        tool.init(ctx)
+        # Let the background probe finish.
+        for _ in range(50):
+            if not tool._gate._checking:
+                break
+            time.sleep(0.01)
+        assert tool._gate.blocked is True
+        img = Image.new("RGB", (320, 170))
+        c = ScaledDraw(img)
+        tool.render(c, img)  # must render the gate screen, not raise
+        # BACK on the gate exits the tool.
+        assert tool.on_key(ctx, "BACK") == "BACK"
+    tool.deinit(ctx)
+
+
+def test_not_blocked_when_dongle_present(tool, ctx):
+    """With a monitor-capable adapter (mock returns wlan0mon), the tool
+    proceeds past the gate to its normal config flow."""
+    tool.init(ctx)
+    for _ in range(50):
+        if not tool._gate._checking:
+            break
+        time.sleep(0.01)
+    assert tool._gate.blocked is False
+    tool.deinit(ctx)

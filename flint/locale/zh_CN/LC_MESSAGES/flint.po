@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flint VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-27 21:35+0800\n"
+"POT-Creation-Date: 2026-12-27 23:29+0800\n"
 "PO-Revision-Date: 2026-12-16 11:01-0300\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_Hans_CN\n"
@@ -2418,6 +2418,10 @@ msgid "Found 1 AP"
 msgid_plural "Found {n} APs"
 msgstr[0] "找到 {n} 个接入点"
 
+#, python-brace-format
+msgid "Found {n} networks..."
+msgstr "找到 {n} 个网络..."
+
 msgid "Fping"
 msgstr "Fping"
 
@@ -3217,6 +3221,9 @@ msgstr "MouseJack"
 msgid "Move"
 msgstr "移动"
 
+msgid "Move closer and rescan."
+msgstr "靠近后重新扫描。"
+
 msgid "Msfvenom"
 msgstr "Msfvenom"
 
@@ -3451,6 +3458,9 @@ msgstr "没有消息。"
 
 msgid "No networks found"
 msgstr "未找到网络"
+
+msgid "No networks found."
+msgstr "未找到网络。"
 
 msgid "No packets to save"
 msgstr "没有可保存的数据包"
@@ -4942,6 +4952,9 @@ msgstr "单个: {target}"
 
 msgid "Site"
 msgstr "站点"
+
+msgid "Skip"
+msgstr "跳过"
 
 msgid "Skip TLS Check"
 msgstr "跳过 TLS 检查"

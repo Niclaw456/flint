@@ -832,3 +832,30 @@ list updates live) and its monitor session is torn down before the attack
 runs. The client picker was deliberately not built: a per-AP station list over
 the C5 does not exist yet (the dongle path uses airodump-ng's CSV), and the
 broadcast-to-all-clients default covers the common case.
+
+### Follow-up (0.0.92): Beacon Spam is dongle-only; AP picker is now two-phase
+
+**Beacon Spam gated to a real dongle.** `beacon_spam` drives `mdk4`, whose
+`osdep` layer opens a real monitor-mode *netdev*. The C5 slave is a serial
+link, not a netdev, so pointing mdk4 at it (or at the fallback first interface,
+`eth0`) fails with "Starting OSDEP failed". There is no C5 beacon-spam path:
+the firmware has no beacon-flood command, and host-driven per-frame TX over
+921600-baud serial cannot approach mdk4's rate. So `beacon_spam` now uses the
+dongle-only `MonitorGate` (like `karma`, `eapol_inject`, `evil_twin`), which
+shows a clear "needs a USB dongle" screen for the c5/onboard sources and even
+points to Settings for the C5 option, instead of the cryptic eth0/OSDEP error.
+Its iface default now also comes from `resolve_monitor_iface` rather than the
+first netdev. Covered by `tests/test_beacon_spam_tool.py`
+(`test_blocked_when_no_monitor_dongle`, `test_not_blocked_when_dongle_present`).
+
+**AP picker: live list → scan-then-list.** The `SCAN` picker added in 0.0.89
+updated its list in real time, which was laggy (a per-frame table rebuild fought
+the single C5 serial link, and the list reshuffled under the cursor). It now
+runs in two phases: `scanning` plays a `RadarPulse` + `ProgressBar` with a live
+"found N" count for `_SCAN_DURATION_S` (8 s) while the sweep collects quietly
+(no table drawn), then `_finish_scan()` freezes the results (strongest RSSI
+first) into the static, scrollable list to pick from. `OK`/**Skip** ends the
+wait early; **Rescan** re-runs the sweep. This is the reference pattern for the
+broader "scan → animation → list" rework of the live Wi-Fi scan tools (Device
+Finder, Beacon Monitor, Probe Scan, MAC Tracker, Multi-SSID), to be rolled out
+one tool at a time so each stays verifiable on hardware.

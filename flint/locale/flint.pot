@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flint VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-27 21:35+0800\n"
+"POT-Creation-Date: 2026-12-27 23:29+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -2020,6 +2020,10 @@ msgid_plural "Found {n} APs"
 msgstr[0] ""
 msgstr[1] ""
 
+#, python-brace-format
+msgid "Found {n} networks..."
+msgstr ""
+
 msgid "Fping"
 msgstr ""
 
@@ -2755,6 +2759,9 @@ msgstr ""
 msgid "Move"
 msgstr ""
 
+msgid "Move closer and rescan."
+msgstr ""
+
 msgid "Msfvenom"
 msgstr ""
 
@@ -2988,6 +2995,9 @@ msgid "No messages."
 msgstr ""
 
 msgid "No networks found"
+msgstr ""
+
+msgid "No networks found."
 msgstr ""
 
 msgid "No packets to save"
@@ -4370,6 +4380,9 @@ msgid "Single: {target}"
 msgstr ""
 
 msgid "Site"
+msgstr ""
+
+msgid "Skip"
 msgstr ""
 
 msgid "Skip TLS Check"

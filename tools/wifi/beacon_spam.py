@@ -19,7 +19,8 @@ from pixie.screens.param_screen import ParamScreen, ParamDef
 from pixie.screens.warning_screen import WarningScreen
 from flint.ui.theme import Theme
 from pixie.layout import text_row_height
-from tools.wifi._iface import enter_monitor_mode, exit_monitor_mode
+from flint.ui.monitor_unavailable import MonitorGate
+from tools.wifi._iface import enter_monitor_mode, exit_monitor_mode, resolve_monitor_iface
 
 _ASSETS = Path(__file__).parent / "assets"
 # Custom flat header (title text at y=3, no gradient chrome); height derived
@@ -55,6 +56,13 @@ class BeaconSpam(NavigationMixin):
         self._tmp_ssid_file: str | None = None
         self._warning = WarningScreen()
         self._mon_iface: str | None = None
+        # Beacon Spam drives mdk4, which needs a real monitor-mode network
+        # interface. The ESP32-C5 slave is a serial link, not a netdev, so mdk4
+        # can't use it ("Starting OSDEP failed") — and onboard nexmon has no
+        # injection. So this is a dongle-only tool: MonitorGate shows a clear
+        # "needs a USB dongle" screen for the c5/onboard sources instead of
+        # defaulting the iface to eth0 and failing cryptically.
+        self._gate = MonitorGate()
 
     def cli_run(
         self,
@@ -93,6 +101,7 @@ class BeaconSpam(NavigationMixin):
 
     def init(self, ctx: Any) -> None:
         self._ctx = ctx
+        self._gate.check(ctx)
         self._warning = WarningScreen()
         self._nav_init("CONFIG")
         self._running = False
@@ -115,6 +124,9 @@ class BeaconSpam(NavigationMixin):
 
     def render(self, c: ScaledDraw, img, theme=None) -> None:
         _t = theme or Theme()
+        if self._gate.blocked:
+            self._gate.render(c, img, _t)
+            return
         c.rectangle([0, 0, img.width, img.height], fill=_t.bg)
         if not self._warning.acknowledged:
             self._warning.render(c, img, _t)
@@ -125,6 +137,8 @@ class BeaconSpam(NavigationMixin):
             self._render_status(c, img, _t)
 
     def on_key(self, ctx: Any, key: str) -> str | None:
+        if self._gate.blocked:
+            return self._gate.on_key(ctx, key)
         if not self._warning.acknowledged:
             result = self._warning.on_key(key)
             if result == "BACK":
@@ -143,8 +157,11 @@ class BeaconSpam(NavigationMixin):
     # ------------------------------------------------------------------
 
     def _enter_config(self, ctx: Any) -> None:
+        # This screen is only reached when a real USB dongle is present (the
+        # MonitorGate blocks the c5/onboard sources above), so default the iface
+        # to the dongle's monitor interface rather than the first netdev (eth0).
         ifaces = ctx.hal.sys_net_interfaces() or ["wlan0mon"]
-        default_iface = ifaces[0] if ifaces else "wlan0mon"
+        default_iface = resolve_monitor_iface(ctx, ifaces[0] if ifaces else "wlan0mon")
 
         self._param_screen = ParamScreen(
             title=tr('Beacon Spam'),

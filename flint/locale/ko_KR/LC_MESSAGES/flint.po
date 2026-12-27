@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flint VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-27 21:35+0800\n"
+"POT-Creation-Date: 2026-12-27 23:29+0800\n"
 "PO-Revision-Date: 2026-12-16 11:01-0300\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ko_KR\n"
@@ -2434,6 +2434,10 @@ msgid "Found 1 AP"
 msgid_plural "Found {n} APs"
 msgstr[0] "AP {n}개 발견"
 
+#, python-brace-format
+msgid "Found {n} networks..."
+msgstr "네트워크 {n}개 발견..."
+
 msgid "Fping"
 msgstr "Fping"
 
@@ -3234,6 +3238,9 @@ msgstr "MouseJack"
 msgid "Move"
 msgstr "이동"
 
+msgid "Move closer and rescan."
+msgstr "가까이 가서 다시 스캔하세요."
+
 msgid "Msfvenom"
 msgstr "Msfvenom"
 
@@ -3468,6 +3475,9 @@ msgstr "메시지가 없습니다."
 
 msgid "No networks found"
 msgstr "네트워크를 찾지 못함"
+
+msgid "No networks found."
+msgstr "네트워크를 찾지 못했습니다."
 
 msgid "No packets to save"
 msgstr "저장할 패킷 없음"
@@ -4964,6 +4974,9 @@ msgstr "단일: {target}"
 
 msgid "Site"
 msgstr "사이트"
+
+msgid "Skip"
+msgstr "건너뛰기"
 
 msgid "Skip TLS Check"
 msgstr "TLS 검사 건너뛰기"
