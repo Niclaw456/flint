@@ -6,6 +6,13 @@ See [docs/releasing.md](docs/releasing.md) for how to generate entries.
 
 ---
 
+## [0.0.88] - 2026-12-27
+
+### Wi-Fi
+- **Fixed:** The ESP32-C5 slave is now detected reliably over USB. After the first on-hardware testing, three real problems surfaced and are fixed: the connection handshake is now retried a few times, so switching between Wi-Fi tools no longer leaves them stuck on "no C5 slave answered" or asking for a USB dongle; a fresh install now sets up the serial library it needs on its own (previously the C5 could go undetected over USB until a manual fix); and the Deauth screen's interface field now shows the C5 instead of a misleading "eth0".
+
+---
+
 ## [0.0.87] - 2026-12-27
 
 ### Wi-Fi

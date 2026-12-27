@@ -165,9 +165,23 @@ class WifiDeauth(NavigationMixin):
     # ------------------------------------------------------------------
 
     def _enter_config(self, ctx: Any) -> None:
-        ifaces = ctx.hal.sys_net_interfaces() or ["wlan0mon"]
-        fallback_iface = ifaces[0] if ifaces else "wlan0mon"
-        default_iface = resolve_monitor_iface(ctx, fallback_iface)
+        # The iface field only genuinely matters for the dongle path, where
+        # aireplay-ng needs a real monitor-mode interface name. For the C5
+        # slave and onboard nexmon the attack is routed by monitor source
+        # inside the HAL (enter_monitor_mode() ignores this name and returns
+        # the "c5"/"wlan0" pseudo-interface), so showing the system NIC list
+        # here — which made the field default to "eth0" on the C5 — was just
+        # misleading. Show the honest pseudo-interface for those sources.
+        if self._source == "c5":
+            ifaces = ["c5"]
+            default_iface = "c5"
+        elif self._source == "onboard":
+            ifaces = ["wlan0"]
+            default_iface = "wlan0"
+        else:
+            ifaces = ctx.hal.sys_net_interfaces() or ["wlan0mon"]
+            fallback_iface = ifaces[0] if ifaces else "wlan0mon"
+            default_iface = resolve_monitor_iface(ctx, fallback_iface)
 
         self._param_screen = ParamScreen(
             title=tr('Deauth'),

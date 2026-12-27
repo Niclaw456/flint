@@ -15,12 +15,25 @@ from __future__ import annotations
 import glob
 import queue
 import threading
+import time
 
 from flint.core.errors import FlintHWUnavailableError
 
 _BAUD = 921600
-_HANDSHAKE_TIMEOUT_S = 2.0
 _COMMAND_TIMEOUT_S = 3.0
+
+# Handshake is retried, not one-shot: on the ESP32-C5's USB-Serial/JTAG CDC
+# the very first PING right after the port is (re)opened can be dropped,
+# especially during rapid tool-to-tool handoff on the single serial link —
+# one tool closes the port in its deinit and the next reopens it a moment
+# later (hardware-confirmed 2026-12-27: beacon_monitor / mac_tracker would
+# intermittently report "no C5 slave answered" and the c5-capable tools' gate
+# would fall back to the "needs a dongle" screen, all cleared by a manual
+# Retry). Re-sending PING a few times with a short settle makes the open
+# robust so the user never has to hit Retry themselves.
+_HANDSHAKE_ATTEMPTS = 4
+_HANDSHAKE_PING_TIMEOUT_S = 1.0
+_HANDSHAKE_RETRY_DELAY_S = 0.25
 
 # Tried in order when no port is configured explicitly. USB-CDC ACM
 # (most ESP32-C5 boards) shows up as ttyACM*; a handful of boards' USB
@@ -103,9 +116,39 @@ class C5Link:
         # after boot/reset; a fresh pyserial open can race it (missed
         # entirely, or swallowed as the first reply below). PING is the
         # reliable handshake either way.
-        reply = self.command("PING", timeout=_HANDSHAKE_TIMEOUT_S)
-        if not reply.startswith("PONG"):
-            raise FlintHWUnavailableError(f"unexpected handshake reply: {reply!r}")
+        #
+        # Retried, not one-shot (see _HANDSHAKE_ATTEMPTS above). Each attempt
+        # drains any reply left by a previous attempt first, so a late PONG
+        # from an earlier PING can't be mistaken for — or left queued ahead
+        # of — the reply to the next real command (e.g. c5_connect's
+        # "SNIFF 1"); a successful handshake drains once more after a brief
+        # settle for the same reason.
+        last_detail = "no reply from C5 slave"
+        for attempt in range(_HANDSHAKE_ATTEMPTS):
+            self._drain_replies()
+            try:
+                reply = self.command("PING", timeout=_HANDSHAKE_PING_TIMEOUT_S)
+            except FlintHWUnavailableError as exc:
+                last_detail = str(exc)
+                reply = ""
+            if reply.startswith("PONG"):
+                time.sleep(_HANDSHAKE_RETRY_DELAY_S)
+                self._drain_replies()
+                return
+            if reply:
+                last_detail = f"unexpected handshake reply: {reply!r}"
+            if attempt + 1 < _HANDSHAKE_ATTEMPTS:
+                time.sleep(_HANDSHAKE_RETRY_DELAY_S)
+        raise FlintHWUnavailableError(last_detail)
+
+    def _drain_replies(self) -> None:
+        """Discard any queued command replies (e.g. a late PONG from a prior
+        handshake attempt) so the next command reads only its own reply."""
+        while True:
+            try:
+                self._replies.get_nowait()
+            except queue.Empty:
+                return
 
     def close(self) -> None:
         self._stop.set()

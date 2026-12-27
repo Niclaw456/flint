@@ -744,3 +744,41 @@ amendments, additionally:
   reasoned from the schematic and from GPS's own bench-confirmed `/dev/
   ttyS0` usage, not bench-confirmed for Grove specifically. No on-device run
   has been performed for any amendment in this ADR.
+
+## On-hardware findings (2026-12-27, first real ESP32-C5 slave)
+
+A user (Seeed Studio ESP32-C5, single native USB-Serial/JTAG port) brought up
+the USB path end to end for the first time. The serial protocol, SNIFF/DEAUTH
+behavior and all the capture tools worked over USB once three real,
+previously-unverified problems were fixed (0.0.88):
+
+1. **venv missing pyserial → silent "no slave" over USB.** flint runs from
+   `/opt/flint/.venv` (created `--system-site-packages`, flint installed
+   `--no-deps`), so pyserial must come from the `python3-serial` apt
+   dependency. That dependency is already declared in all three `control*.in`
+   files, but an install predating it — or a bare `dpkg -i` that does not
+   resolve Depends — leaves pyserial unimportable, and `C5Link.open()`'s
+   `ImportError` branch turns into a silently-swallowed `FlintHWUnavailableError`
+   → "no slave". `packaging/postinst` now verifies `import serial` in the venv
+   after install and best-effort `pip install pyserial` into it if missing
+   (guarded, never fails the install; offline installs log a one-line apt
+   hint). pyserial is pure Python, so no wheel-build / 600s-timeout risk.
+2. **First PING after (re)open dropped → tools stuck on "no C5 answered" /
+   dongle fallback.** On this chip's USB-Serial/JTAG CDC, the first PING right
+   after the port is opened is intermittently lost; with tools closing the
+   port in `deinit` and the next tool reopening it moments later, c5-capable
+   tools would land on the error screen until a manual Retry. `C5Link._handshake()`
+   now re-sends PING up to `_HANDSHAKE_ATTEMPTS` times with a short settle,
+   draining stale replies between attempts so a late PONG can't be read as the
+   next command's reply. Covered by `tests/test_hal_real_wifi_c5_handshake.py`.
+3. **Deauth IFACE field defaulted to `eth0` under the c5 source.** The config
+   screen listed system NICs and `resolve_monitor_iface()` fell back to the
+   first one; the attack still routed correctly (`enter_monitor_mode()` ignores
+   the name for the c5 source and returns the `"c5"` sentinel), but the field
+   was misleading. `WifiDeauth._enter_config()` now shows `"c5"`/`"wlan0"` for
+   the c5/onboard sources. Covered in `tests/test_wifi_deauth_tool.py`.
+
+Grove remains unverified: the current firmware routes `Serial` to USB
+(`ARDUINO_USB_CDC_ON_BOOT=1` + `ARDUINO_USB_MODE=1` on the single-USB board),
+so it cannot also answer on the Grove UART pins without a dual-serial firmware
+build — out of scope for these host-side fixes.

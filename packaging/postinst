@@ -84,6 +84,22 @@ _progress_ok
 "$VENV/bin/python" -c "import pixie; import flint.core.tool" \
   >> "$INSTALL_LOG" 2>&1 || _die "Package import check failed — pixie or flint.core not importable"
 
+# C5 slave (ADR-0043) talks to the ESP32-C5 board over USB-serial via pyserial,
+# which normally comes from the python3-serial apt dependency and is visible
+# through --system-site-packages. Belt-and-suspenders: if it is somehow not
+# importable — e.g. the package was installed with a bare `dpkg -i`, which does
+# NOT resolve Depends, so python3-serial never got pulled in — the ESP32-C5 USB
+# monitor source silently reports "no slave" even though the board is answering
+# (hardware-confirmed 2026-12-27). Install pyserial into the venv as a
+# best-effort fallback so C5-over-USB works without a manual pip command.
+# pyserial is pure Python (no wheel build, no 600s-timeout risk) and guarded so
+# it never fails the install — an offline install just logs the one-line hint.
+if ! "$VENV/bin/python" -c "import serial" >> "$INSTALL_LOG" 2>&1; then
+  printf '%s pyserial not importable — installing into venv for ESP32-C5 USB support\n' "$(date -u +%T)" >> "$INSTALL_LOG"
+  "$VENV/bin/pip" install --quiet pyserial >> "$INSTALL_LOG" 2>&1 \
+    || printf '%s WARN: could not install pyserial; run `sudo apt install python3-serial` to enable the ESP32-C5 USB monitor source\n' "$(date -u +%T)" >> "$INSTALL_LOG"
+fi
+
 if $IS_TTY; then
   printf '  Done. Log: %s\n' "$INSTALL_LOG"
 fi

@@ -450,3 +450,33 @@ def test_c5_source_stops_on_running_false_without_reaching_count_limit(tool, ctx
     assert call_count["n"] == 3
     stop_mock.assert_called()
     tool.deinit(ctx)
+
+
+# ---------------------------------------------------------------------------
+# Iface field reflects the monitor source (regression: the C5 config screen
+# used to default IFACE to the first system NIC, "eth0", instead of the "c5"
+# pseudo-interface — confusing, though the attack still routed to the C5
+# because enter_monitor_mode() ignores this name for the c5 source).
+# ---------------------------------------------------------------------------
+
+def test_c5_source_iface_field_defaults_to_c5(tool, ctx, tmp_path, monkeypatch):
+    _set_monitor_source(tmp_path, monkeypatch, "c5")
+    tool.init(ctx)
+    tool.on_key(ctx, "OK")  # dismiss warning -> CONFIG builds the param screen
+    assert tool._param_screen is not None
+    iface = next(p for p in tool._param_screen._params if p.key == "iface")
+    assert iface.default == "c5"
+    assert iface.choices == ["c5"]
+    tool.deinit(ctx)
+
+
+def test_dongle_source_iface_field_not_forced_to_c5(tool, ctx, tmp_path, monkeypatch):
+    _set_monitor_source(tmp_path, monkeypatch, "dongle")
+    tool.init(ctx)
+    tool.on_key(ctx, "OK")  # dismiss warning -> CONFIG
+    assert tool._param_screen is not None
+    iface = next(p for p in tool._param_screen._params if p.key == "iface")
+    # Dongle path keeps resolving a real monitor-capable interface; it must not
+    # be the "c5" pseudo-interface.
+    assert iface.default != "c5"
+    tool.deinit(ctx)
