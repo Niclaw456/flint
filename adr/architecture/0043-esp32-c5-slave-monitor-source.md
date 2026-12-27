@@ -324,6 +324,94 @@ mechanics of a single `esp_wifi_set_channel()` call across both bands, and
 whether `esp_wifi_80211_tx()` behaves identically on 5GHz, are taken from
 Espressif's documentation and examples but not confirmed on real silicon.
 
+## Amendment: real hardware found the capture path never actually captured
+
+First real-hardware run (Dec 2026): the user flashed the C5 slave firmware,
+confirmed it as "detected" in Settings → Monitor Setup, but every gated tool
+(Beacon Monitor, etc.) ran forever without finding anything — on 2.4GHz as
+much as 5GHz. The slave firmware was genuinely running and genuinely
+reachable; it just never captured a single packet, no matter how long a
+tool "scanned".
+
+**Root cause.** The slave firmware's `SNIFF <0|1>` command is what actually
+calls `esp_wifi_set_promiscuous(true)` and flips the `g_sniffing` flag that
+gates its packet callback (see `c5-slave/src/main.cpp`'s `cmd_sniff()`, and
+`docs/c5-slave-protocol.md`) — without it, the radio is simply never put
+into promiscuous mode at all. `RealWifiHAL.c5_connect()` opened the serial
+link and handshook with `PING`, but never sent `SNIFF 1`. Every capture path
+in this file (`sniff_probes`, `sniff_packets`, `sniff_beacons`/
+`beacon_capture_session`, `sniff_eapol`) just drains the slave's packet
+queue via `_c5_sniff_loop()` or a direct `pop_packet()` loop — none of them
+sent `SNIFF` themselves, on the assumption (never actually implemented)
+that something else had already turned it on. The queue stayed empty
+forever, so every one of these tools looked exactly like it was working
+(no error, no gate, channel hopping proceeding normally) while silently
+capturing nothing — the worst kind of bug, because nothing about it looked
+broken.
+
+**Fix.** `c5_connect()` now sends `SNIFF 1` right after the handshake
+(raising and closing the link if the firmware rejects it), and
+`c5_disconnect()` sends `SNIFF 0` before closing. This is done once per
+connect/disconnect — matching `tools/wifi/_iface.py`'s
+`enter_monitor_mode()`/`exit_monitor_mode()`, which call these exactly once
+per tool session — rather than per capture window, so a channel sweep
+(which opens and closes a fresh `beacon_capture_session()` per channel) does
+not repeatedly toggle promiscuous mode on and off between channels.
+`tests/test_hal_real_wifi_c5_sniff_lifecycle.py` pins this down: `SNIFF 1`
+is sent on connect (and only once, even across repeated `c5_connect()`
+calls), `SNIFF 0` on disconnect (best-effort — a disconnect still closes the
+link even if the command itself fails, e.g. because the device was already
+unplugged), and a rejected `SNIFF 1` raises and leaves no connection behind.
+
+**Firmware gaps found by comparing against a sibling, real-hardware-
+confirmed implementation.** The user has a separate, already-working C5
+slave firmware for a different project ([[cardlab]]'s `c5_slave.ino`, for
+the regular M5Cardputer rather than CardputerZero/Flint — a different
+serial protocol, but the same chip and the same underlying ESP-IDF Wi-Fi
+APIs). Diffing this firmware's `setup()`/radio bring-up against that
+confirmed-working one surfaced three real gaps, fixed here even though none
+of them were directly reproduced (no on-device run of *this* firmware has
+happened yet):
+
+- **No `esp_wifi_set_ps(WIFI_PS_NONE)`.** Station-mode power save (the
+  default) periodically powers the receiver down between beacon intervals —
+  fine for a phone, but it would make a promiscuous capture genuinely miss
+  most traffic rather than fail outright, which is exactly the kind of bug
+  that's easy to mistake for "the capture logic is broken" instead of "the
+  radio is asleep half the time." The sibling firmware disables power save
+  explicitly for this reason; this firmware now does too.
+- **No explicit initial `esp_wifi_set_band_mode()` at boot.** `cmd_channel()`
+  only calls `esp_wifi_set_band_mode()` when the requested band differs from
+  `g_band` (the firmware's own tracked state, initialized to 2.4GHz) — so the
+  very first `CH` command on whatever band the chip actually defaults to
+  could silently skip setting a band mode at all, if that default isn't
+  already 2.4GHz. `setup()` now sets `WIFI_BAND_MODE_2G_ONLY` explicitly,
+  matching `g_band`'s initial value, the same way the sibling firmware's
+  `radioBegin()` sets its own initial band mode explicitly rather than
+  assuming a default.
+- **No `ieee80211_raw_frame_sanity_check` override.** Recent ESP-IDF/
+  Arduino-ESP32 cores gate `esp_wifi_80211_tx()` (used by both `DEAUTH` and
+  `TX`) behind this internal function, which otherwise rejects injected
+  management frames outright — the call reports success but nothing is
+  actually transmitted. The sibling firmware overrides it to return 0
+  ("passes the check"), citing this as the same fix other ESP32 Wi-Fi-attack
+  firmware (Bruce, Evil-M5Project, GhostESP) uses; this firmware now
+  includes the identical override. Without it, `DEAUTH`/`TX` would very
+  likely have been the *next* "nothing happens" report once `SNIFF` itself
+  was fixed.
+
+`FW_VERSION` bumped `"1"` → `"2"` so a fresh flash can be confirmed (via
+`PING`/`STATUS`'s reply) the same way the Flint app's own version label
+confirms a fresh install — this firmware needs a full re-flash via
+PlatformIO, not a `.deb` reinstall, to pick up any of these fixes.
+
+**Known gap #1 updated:** this was the first real-hardware feedback on any
+of this — it confirmed the slave boots, is detected, and answers commands,
+and it caught a real bug this ADR's earlier "checked by reasoning" state
+could not have found. What's still unverified: whether the fixes above
+actually restore capture on real 2.4GHz and 5GHz traffic, and `DEAUTH`/`TX`
+transmission at all (gap #5, the sanity-check override above notwithstanding).
+
 ## Alternatives considered
 
 1. **Have the C5 slave firmware speak nl80211 itself (e.g. a kernel driver

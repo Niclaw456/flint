@@ -1002,11 +1002,41 @@ class RealWifiHAL(WifiPort):
         with self._c5_lock:
             if self._c5 is not None:
                 return
-            self._c5 = C5Link.open()
+            link = C5Link.open()
+            # The slave firmware only reports captured packets once it's
+            # been explicitly told "SNIFF 1" (see docs/c5-slave-protocol.md
+            # and c5-slave/src/main.cpp's cmd_sniff()) — esp_wifi_set_
+            # promiscuous() is never called at all until that command
+            # arrives. Every sniff_*/beacon_capture_session() caller here
+            # just drains the slave's packet queue; none of them sends
+            # SNIFF itself, so without this the queue would stay empty
+            # forever and every capture tool would silently "scan" with no
+            # results, however long it waited. Doing it once here, right
+            # when the link is opened, covers every caller uniformly
+            # instead of repeating it (and its SNIFF 0 counterpart) at each
+            # of the half-dozen call sites that read from this link.
+            try:
+                reply = link.command("SNIFF 1")
+                if not reply.startswith("OK"):
+                    raise FlintHWUnavailableError(
+                        f"C5 slave rejected SNIFF 1: {reply}"
+                    )
+            except Exception:
+                link.close()
+                raise
+            self._c5 = link
 
     def c5_disconnect(self) -> None:
         with self._c5_lock:
             if self._c5 is not None:
+                try:
+                    self._c5.command("SNIFF 0")
+                except Exception:
+                    # Best-effort: the device may already be unplugged or
+                    # wedged. Closing the link below is what actually
+                    # matters for cleanup; failing to ask the firmware to
+                    # stop sniffing first isn't worth raising over.
+                    pass
                 self._c5.close()
                 self._c5 = None
 
