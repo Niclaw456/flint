@@ -6,6 +6,13 @@ See [docs/releasing.md](docs/releasing.md) for how to generate entries.
 
 ---
 
+## [0.0.90] - 2026-12-27
+
+### Wi-Fi
+- **Fixed:** The ESP32-C5 Wi-Fi tools (Beacon Monitor, MAC Tracker, Human Detector, Pwnagotchi, and the rest) no longer fail with "no C5 slave answered" when the board is plugged in and detected. A tool was checking the board and starting its capture at the same instant, and both tried to open the single USB serial connection at once — so they collided and one failed. They now take turns on the connection, so opening a tool connects reliably.
+
+---
+
 ## [0.0.89] - 2026-12-27
 
 ### Wi-Fi

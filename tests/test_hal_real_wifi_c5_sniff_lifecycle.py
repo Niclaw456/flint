@@ -111,3 +111,44 @@ def test_c5_connect_is_idempotent_and_sends_sniff_1_once(monkeypatch):
     hal.c5_connect()  # already connected — must be a no-op, not a second SNIFF 1
 
     assert link.commands.count("SNIFF 1") == 1
+
+
+def test_c5_ready_and_connect_never_open_the_port_concurrently(monkeypatch):
+    """The single serial port must not be opened by two callers at once.
+
+    A capture tool starts its readiness probe (c5_ready) and its capture
+    worker (c5_connect) in separate threads at nearly the same time
+    (e.g. beacon_monitor.init()). Both open /dev/ttyACM0; on real hardware two
+    concurrent opens interleave the PING/PONG handshake and one fails with
+    "no C5 slave answered" (confirmed 2026-12-27). c5_ready() must hold
+    _c5_lock for its whole probe (c5_connect() already does) so the two opens
+    take turns.
+    """
+    import threading
+    import time
+
+    state = {"now": 0, "max": 0}
+    counter_lock = threading.Lock()
+
+    def fake_open(*_a, **_k):
+        with counter_lock:
+            state["now"] += 1
+            state["max"] = max(state["max"], state["now"])
+        time.sleep(0.05)  # hold the "open" open long enough to overlap if unserialized
+        with counter_lock:
+            state["now"] -= 1
+        return _FakeLink()
+
+    monkeypatch.setattr(wifi_module.C5Link, "open", staticmethod(fake_open))
+
+    hal = RealWifiHAL(exec_fn=lambda _argv: (0, ""))
+    threads = [
+        threading.Thread(target=hal.c5_ready),
+        threading.Thread(target=hal.c5_connect),
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert state["max"] == 1, "c5_ready() and c5_connect() opened the port concurrently"

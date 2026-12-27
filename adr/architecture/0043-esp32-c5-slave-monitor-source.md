@@ -799,6 +799,28 @@ C5 by talking to it. Covered by `tests/test_hal_real_wifi_c5_handshake.py::
 test_open_port_does_not_assert_dtr_rts`. A short post-open settle
 (`_POST_OPEN_SETTLE_S`) was added alongside the existing handshake retry.
 
+### Follow-up (0.0.90): the real "no C5 answered" cause — concurrent opens
+
+0.0.89's reset-on-open fix was correct but was not the cause of the tool
+failures. On-hardware diagnosis (0.0.89, Seeed ESP32-C5) showed the transport
+is fine: opening `C5Link` four times one-after-another all handshook (each ~2s,
+the first PING after open is dropped and the retry catches it — as designed).
+Yet Settings reported "detected" while every capture tool failed with "no C5
+slave answered". Root cause: a capture tool's `init()` starts its
+`MonitorSourceGate` probe (`wifi_c5_ready`) in one background thread and its
+capture worker (`wifi_c5_connect`) in another at nearly the same moment (e.g.
+`beacon_monitor.init()` → `gate.check()` then `_start_scan()`). `c5_connect()`
+held `_c5_lock` for its open, but `c5_ready()` only held it for the
+`self._c5 is not None` check and opened the probe *outside* the lock — so the
+two opened the single `/dev/ttyACM0` concurrently, interleaved their PING/PONG
+handshakes, and one failed. Fix: `c5_ready()` now holds `_c5_lock` for the whole
+probe, so the readiness probe and the connect take turns on the port. Covered
+by `tests/test_hal_real_wifi_c5_sniff_lifecycle.py::
+test_c5_ready_and_connect_never_open_the_port_concurrently`. This also explains
+why the fix was so hard to pin down from the UI: the standalone transport,
+`flint-cli`-style sequential opens, and the single-probe Settings screen never
+reproduced it — only the gate+worker race did.
+
 ### Follow-up (0.0.89): Deauth AP picker
 
 `wifi_deauth` gained a "Scan" action on its setup screen that opens a picker

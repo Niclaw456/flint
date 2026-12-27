@@ -1003,32 +1003,44 @@ class RealWifiHAL(WifiPort):
     # ------------------------------------------------------------------
 
     def c5_ready(self, link: str = "usb") -> bool:
+        # Hold _c5_lock for the WHOLE probe, not just the self._c5 check. The
+        # readiness probe opens the single serial port, and so does
+        # c5_connect() — and a capture tool starts both at nearly the same
+        # moment: its MonitorSourceGate probes (c5_ready) in one background
+        # thread while its capture worker connects (c5_connect) in another
+        # (e.g. beacon_monitor.init() calls gate.check() then _start_scan()).
+        # Without serializing here, the two opens hit /dev/ttyACM0 at once,
+        # interleave their PING/PONG handshakes, and one fails with "no C5
+        # slave answered" — hardware-confirmed 2026-12-27: opening the port
+        # repeatedly one-at-a-time all succeeds, but the gate+worker race
+        # failed every time. c5_connect() already holds this lock for its open,
+        # so taking it here too makes the two opens take turns.
         with self._c5_lock:
             if self._c5 is not None:
                 return True
-        if link == "grove":
+            if link == "grove":
+                try:
+                    self._grove_enable()
+                except FlintHWUnavailableError:
+                    return False
+                try:
+                    probe = C5Link.open(port=self._grove_port())
+                except FlintHWUnavailableError:
+                    return False
+                else:
+                    probe.close()
+                    return True
+                finally:
+                    # A ready-check is explicitly transient (see this method's
+                    # base.py docstring) — don't leave the rail hot just
+                    # because something briefly answered PING on it.
+                    self._grove_disable()
             try:
-                self._grove_enable()
+                probe = C5Link.open()
             except FlintHWUnavailableError:
                 return False
-            try:
-                probe = C5Link.open(port=self._grove_port())
-            except FlintHWUnavailableError:
-                return False
-            else:
-                probe.close()
-                return True
-            finally:
-                # A ready-check is explicitly transient (see this method's
-                # base.py docstring) — don't leave the rail hot just because
-                # something briefly answered PING on it.
-                self._grove_disable()
-        try:
-            probe = C5Link.open()
-        except FlintHWUnavailableError:
-            return False
-        probe.close()
-        return True
+            probe.close()
+            return True
 
     def c5_connect(self, link: str = "usb") -> None:
         with self._c5_lock:
