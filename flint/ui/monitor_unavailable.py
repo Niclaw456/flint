@@ -18,7 +18,8 @@ _BODY = [
     "  • MT7612U",
     "  • AR9271",
     "",
-    "Wi-Fi › Settings › Monitor Setup",
+    "Or an ESP32-C5 slave over serial —",
+    "see Wi-Fi › Settings › Monitor Setup",
     "for details.",
 ]
 

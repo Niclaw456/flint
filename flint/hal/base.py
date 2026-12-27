@@ -299,6 +299,53 @@ class FlintHAL(ABC):
         """
         ...
 
+    # ------------------------------------------------------------------
+    # C5 slave (ESP32-C5 USB "dongle" — see docs/c5-slave-protocol.md and
+    # ADR on the third monitor_source). Unlike the mt76x2u/ath9k_htc/
+    # rt2800usb/rtl8xxxu USB dongles, this adapter is not a kernel nl80211
+    # device: Linux just sees a USB-serial port. The ESP32-C5 does its own
+    # Wi-Fi radio work and reports raw 802.11 frames (plus RSSI/channel)
+    # back over that serial link in a small line-based protocol; "c5" is
+    # used as the pseudo-interface name wherever the rest of the wifi_*
+    # methods below take an `interface` argument, mirroring how onboard
+    # nexmon mode always uses "wlan0".
+    # ------------------------------------------------------------------
+
+    @abstractmethod
+    def wifi_c5_ready(self) -> bool:
+        """True if an ESP32-C5 slave is plugged in and answering PING.
+
+        A live probe (opens/pings the serial port), not a cached flag —
+        same philosophy as wifi_monitor_iface() (ADR-0018): a flag can go
+        stale, a probe cannot.
+        """
+        ...
+
+    @abstractmethod
+    def wifi_c5_connect(self) -> None:
+        """Open the serial link to the ESP32-C5 slave and start its sniffer.
+
+        Raises FlintHWUnavailableError if no slave is found or it doesn't
+        answer the handshake.
+        """
+        ...
+
+    @abstractmethod
+    def wifi_c5_disconnect(self) -> None:
+        """Stop the slave's sniffer and close the serial link."""
+        ...
+
+    @abstractmethod
+    def wifi_c5_set_channel(self, channel: int) -> None:
+        """Set the slave's current 2.4GHz channel (1-13).
+
+        Like the onboard chip, the C5 slave has a single radio: it can only
+        listen to (or inject on) one channel at a time, so a caller that
+        wants multi-channel coverage must hop channels itself in a loop —
+        see run_c5_channel_sweep() in tools/wifi/_iface.py.
+        """
+        ...
+
     # Bluetooth
     @abstractmethod
     def bt_scan(self) -> list[dict]: ...

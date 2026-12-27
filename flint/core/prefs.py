@@ -18,7 +18,7 @@ class Prefs:
     shortcut_right: str = "sysmon"
     show_home: bool = True
     beep_enabled: bool = True
-    monitor_source: str = "dongle"  # "dongle" or "onboard" (nexmon)
+    monitor_source: str = "dongle"  # "dongle", "onboard" (nexmon), or "c5" (ESP32-C5 slave)
     language: str = "en"  # gettext language code, e.g. "pt_BR"
 
     def resolve_theme(self):  # returns flint.ui.theme.Theme

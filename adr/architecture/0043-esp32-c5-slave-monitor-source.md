@@ -1,0 +1,234 @@
+# ADR-0043
+
+Title: ESP32-C5 "slave" as a third Wi-Fi monitor source, alongside dongle and onboard
+Status: Proposed (not yet verified on real hardware)
+Category: Architecture
+Tags: [wifi, monitor-mode, esp32-c5, serial, hal]
+Keywords: C5 slave, monitor_source, nl80211, nexmon, scapy, RadioTap, pyserial
+Summary: Adds `monitor_source = "c5"`, a third Wi-Fi capture source alongside the
+existing USB-dongle ("dongle") and onboard nexmon ("onboard") sources. An
+ESP32-C5 board, flashed with separate companion firmware, does its own Wi-Fi
+capture/injection and reports frames to Flint over a plain USB-serial link —
+Linux never sees it as an nl80211 adapter, so it cannot use the existing
+dongle code path. Captured frames are wrapped as scapy `RadioTap()/Dot11()`
+objects and fed into the same dissection handlers the dongle path already
+uses, so almost no WiFi tool needed changes. Not yet validated against real
+hardware; see "Known gaps" below before relying on this.
+Related: ADR-0033 (Nexmon monitor mode), ADR-0040 (onboard windowed scanning),
+ADR-0035 (Wi-Fi Settings hub)
+Date: 2026-12-27
+
+---
+
+## Context
+
+Flint's existing Wi-Fi monitor-mode capture has two sources: a real USB
+monitor-capable dongle (`mt76x2u`/`ath9k_htc`/`rt2800usb`/`rtl8xxxu`), and the
+onboard CYW43439 chip patched with nexmon firmware (passive-only, no
+injection, three fixed channels — see ADR-0033/0040). Neither covers a user
+who wants to add an ESP32-C5-based dongle: the C5 has its own native
+dual-band radio and runs its own firmware, so Linux sees it only as a
+USB-serial (CDC-ACM) port, never as an `nl80211` WiFi interface. None of
+Flint's existing WiFi tooling — which is all built around either a kernel
+netdev (dongle) or the one hardcoded onboard sentinel interface — has a way
+to talk to a device like this.
+
+A separate companion firmware project (`c5-slave`, not part of this
+repository) implements a simple line-based ASCII protocol over serial
+(921600 baud): `PING`/`STATUS` for health, `CH <n>` to tune a channel,
+`SNIFF <0|1>` to toggle promiscuous capture (reported back as
+`PKT <channel> <rssi> <len> <hexbytes>` lines), `DEAUTH <bssid> <client>
+[count]` for a built-in deauth attack, and `TX <hexbytes>` to transmit any
+other raw frame the host builds. See that project's `docs/PROTOCOL.md` for
+the full spec.
+
+## Decision
+
+Add `"c5"` as a third valid value of `Prefs.monitor_source`, alongside the
+existing `"dongle"`/`"onboard"`. The pseudo-interface string `"c5"` is used
+wherever Flint passes an `interface: str` to a HAL WiFi method — mirroring
+how `"onboard"` mode always uses the literal string `"wlan0"` — so most of
+Flint's ~12 WiFi tools need zero code changes: they already call
+`ctx.hal.wifi_sniff_X(iface, ...)` generically without branching on
+`monitor_source` themselves.
+
+**HAL layer** (`flint/hal/base.py`, `ports.py`, `composite.py`,
+`real/wifi.py`, `mock/wifi.py`): four new methods — `wifi_c5_ready()`,
+`wifi_c5_connect()`, `wifi_c5_disconnect()`, `wifi_c5_set_channel(n)` — plus
+an `if interface == "c5":` branch added to the start of every existing
+`sniff_*`/`inject_*`/`beacon_capture_session` method on `RealWifiHAL`. Each
+such branch calls a new `_c5_sniff_loop()` helper instead of
+`scapy.sniff()`'s own engine.
+
+**Why not scapy's own `sniff(opened_socket=...)`:** this was considered, to
+let the C5 source reuse `AsyncSniffer` directly by handing it a custom
+duck-typed socket. Rejected because `AsyncSniffer._run` calls
+`_main_socket.select(sockets, remain)`, requiring a correct `SuperSocket`-style
+`.select()` implementation — judged too easy to get subtly wrong without
+real hardware to test against, for too little benefit over the simpler
+approach below.
+
+**Chosen approach:** each captured `PKT` line is turned into a plain
+`RadioTap(dBm_AntSignal=rssi, present="Flags+dBm_AntSignal") / Dot11(raw)`
+object — confirmed (see "Verification") to be fully interchangeable with a
+real capture for `haslayer(Dot11Beacon)`, `.addr3`, SSID/channel IE walking,
+`dBm_AntSignal`, and EAPOL Key-Info-bit derivation — and handed directly to
+the *same* handler closures the dongle path already uses
+(`_beacon_handler`, `_probe_handler`, `_eapol_handler`), bypassing scapy's
+sniff engine entirely. This is the one architectural choice that makes the
+rest of the change small: one new low-level transport class
+(`flint/hal/real/_c5_link.py`, pyserial-based) plus a handful of
+`if interface == "c5":` branches, instead of six-plus parsers reimplemented
+from scratch.
+
+Deliberately, the constructed `RadioTap` never sets a `Channel`/
+`ChannelFrequency` field, even though the HAL already knows the right
+channel from the slave's own protocol. `_beacon_handler` resolves channel by
+checking RadioTap first and falling back to the beacon's own DS Parameter
+Set IE only if RadioTap didn't supply one — and in the scapy version used to
+validate this change, RadioTap's `.Channel` field is actually a *frequency*
+in MHz, not a channel number, while the DS Parameter Set IE correctly
+reports a plain channel number 1–13 (same fallback the onboard/nexmon path
+already relies on, since nexmon frames never carry RadioTap either). Setting
+a channel on the synthetic RadioTap would have silently made beacon channel
+reporting wrong (e.g. `2437` instead of `6`) wherever that ambiguity holds.
+EAPOL capture has no such IE to fall back on, so c5 EAPOL frames report
+channel `0` ("unknown") rather than risk the same ambiguity — an accepted,
+pre-existing convention (`sniff_packets`'s own docstring already allows
+"0 if unknown").
+
+**Bug found and fixed in the shared `_beacon_handler` while doing this:** its
+DS Parameter Set IE walk assumed a generic `Dot11Elt` with an `.info` bytes
+field; in the scapy version used here, it actually dissects to a distinct
+`Dot11EltDSSSet` subclass with a `channel` integer field instead, and reading
+`.info` on it raises `AttributeError`. That exception was unguarded (unlike
+the adjacent SSID branch, which already wraps `.info` access in
+`try/except`), and scapy's own `AsyncSniffer._run` treats *any* exception
+from a `prn()` callback as a dead socket and stops sniffing entirely — so,
+depending on the deployed scapy version, this could have been silently
+killing beacon capture after the very first beacon carrying this IE (nearly
+all of them), on the existing dongle/onboard paths too, not just this new
+one. Fixed by trying `getattr(elt, "channel", None)` first and falling back
+to `elt.info[0]`, both inside the existing guard.
+
+**`_c5_sniff_loop()` additionally** wraps each call into the shared handler
+in its own `try/except`, so a single packet that a handler can't process —
+whatever the cause, including scapy-version quirks not yet discovered — gets
+dropped rather than ending the whole capture session. `scapy_sniff()`'s own
+engine still has no equivalent protection for the dongle/onboard paths; this
+is a c5-only mitigation, not a backport.
+
+**`sniff_pwnagotchi()`** is the one capture method left *without* a working
+`"c5"` branch: it locates the peer's JSON payload by a fixed byte offset
+into the whole captured frame (RadioTap header included), calibrated against
+whatever RadioTap shape a real USB-dongle capture produces. This HAL's own
+synthetic RadioTap header isn't guaranteed to be the same length, and this
+hasn't been validated against a real captured pwnagotchi beacon over the C5
+link. Rather than guess at the offset and risk silently misparsing it, c5
+calls to `sniff_pwnagotchi()` raise `FlintHWUnavailableError` with a clear
+message. Pwnagotchi detection over the C5 source is unsupported until this
+is revisited with real captures to calibrate against.
+
+**Tools needing their own edits:** three tools do their own
+`if monitor_source == "onboard": run_onboard_channel_sweep(...) else:
+ctx.hal.wifi_sniff_beacons(...)` branching, because — like onboard — the C5
+slave is a single-radio device with no kernel netdev for an external
+channel-hopping process to drive, so it needs an explicit sweep rather than
+relying on `wifi_sniff_beacons()` alone. All three (`tools/wifi/
+device_finder.py`, `beacon_monitor.py`, `evil_twin_detect.py`) gained an
+`elif monitor_source == "c5": run_c5_channel_sweep(...)` branch, calling a
+new `tools/wifi/_iface.py` function mirroring `run_onboard_channel_sweep()`'s
+shape — but sweeping all 13 channels (not onboard's fixed 3), since the C5
+link has none of onboard's SDIO-wedge risk (ADR-0040) and so needs none of
+its settle delays between channel changes.
+
+`device_finder.py`'s onboard beacon handler (`_on_onboard_beacon`) is reused
+unchanged for c5, with one small extension: it now also copies a beacon's
+`rssi` into the discovered AP's `power` field when present. Onboard beacons
+never carry one (nexmon has no RadioTap, so `rssi` is always absent from its
+beacon dicts — this is a no-op there), but c5 beacons always do, since each
+`PKT` line already reports its own real per-frame RSSI — so, unlike onboard,
+c5 needs no separate RSSI-polling background thread.
+
+**Not yet done** (see "Known gaps"): `tools/wifi/wifi_manager.py` and
+`tools/wifi/_monitor_view.py` (the Settings → "Monitor Setup" hub and its
+on-screen toggle) still only understand a 2-way dongle/onboard choice.
+
+## Consequences
+
+- A user can run Device Finder, Beacon Monitor, Evil Twin Detect, probe
+  scanning, packet-rate ticking, and EAPOL capture/injection against an
+  ESP32-C5 slave exactly as they would a USB dongle or onboard nexmon, once
+  `monitor_source` is set to `"c5"` — except that no setting currently
+  exposes that choice in the UI (see gaps).
+- Pwnagotchi peer detection is explicitly unsupported over the C5 source.
+- A latent bug in beacon channel-IE parsing, which could have been silently
+  breaking beacon capture entirely depending on the deployed scapy version,
+  is fixed for all three monitor sources, not just c5.
+- New runtime dependency: `pyserial` (added to `pyproject.toml`).
+- New file: `flint/hal/real/_c5_link.py` (low-level serial transport).
+
+## Known gaps (be upfront about these before relying on this)
+
+1. **No real-hardware verification at all.** Every piece of this — the
+   serial protocol handling, the synthetic RadioTap/Dot11 wrapping, the
+   channel-sweep timing — has been checked by reasoning and, where possible,
+   by constructing frames locally and running them through the actual
+   dissection code; none of it has run against a real ESP32-C5 board or a
+   real Flint device.
+2. **`wifi_manager.py` / `_monitor_view.py` (Settings → Monitor Setup) do not
+   yet expose `"c5"` as a selectable source.** Several places still do a
+   literal 2-way `"onboard"`/else branch (both for which HAL calls to make
+   and for what label to display), and `_monitor_view.py`'s key handler does
+   a literal 2-way toggle (`"dongle" ↔ "onboard"`) rather than a 3-way
+   cycle. Until this is done, `Prefs.monitor_source` can only be set to
+   `"c5"` by hand-editing `~/.flint/prefs.json`.
+3. **No test coverage.** No `FLINT_MOCK_HAL=1`-compatible test exercises any
+   of the new mock or real HAL code, the prefs value, or the three edited
+   tools' new branches.
+4. **`sniff_pwnagotchi()` is unsupported for this source** (see "Decision").
+5. **No `aireplay-ng`-equivalent deauth tool support.** `tools/wifi/
+   wifi_deauth.py` spawns `aireplay-ng` against a real monitor-mode netdev
+   and isn't part of the `FlintHAL` abstraction at all — like onboard, c5
+   has no such netdev, and this ADR does not add a c5-specific deauth path
+   for that tool (the C5 slave firmware's own `DEAUTH`/`TX` commands exist
+   and are reachable from HAL code via `_c5_send_raw()`, but no tool wires
+   them up yet).
+6. **Channel-change failures during a sweep surface as a generic "Channel
+   hop: <message>" tool error**, same as onboard — no C5-specific guidance
+   is given to the user (e.g. "slave not responding" vs. "bad channel").
+
+## Alternatives considered
+
+1. **Have the C5 slave firmware speak nl80211 itself (e.g. a kernel driver
+   for it).** Rejected as far out of scope — nothing like this exists for
+   the ESP32-C5's companion-MCU role today, and writing one is an entirely
+   different (and much larger) project than a serial-protocol slave.
+2. **Drive scapy's own `AsyncSniffer` via `opened_socket=`.** Rejected (see
+   "Decision") — the needed `SuperSocket.select()` semantics were judged
+   too risky to get right without hardware to test against.
+3. **Give C5 its own parallel set of dissection functions instead of
+   reusing `_beacon_handler`/`_probe_handler`/`_eapol_handler`.** Rejected —
+   would duplicate and risk drifting from the dongle path's logic (SSID/
+   channel IE parsing, EAPOL message-number derivation) for no benefit, since
+   the packets are dissection-compatible once wrapped.
+
+## Verification
+
+Checked, without real hardware:
+
+- Confirmed locally (pip-installed scapy) that `RadioTap(dBm_AntSignal=rssi,
+  present="Flags+dBm_AntSignal") / Dot11(raw_beacon_bytes)` dissects
+  correctly through `_beacon_handler`'s own logic end to end: SSID, BSSID,
+  RSSI, and (via the DS Parameter Set IE fallback, after the fix above) the
+  correct channel number — not a frequency.
+- Confirmed, by inspecting `scapy.sendrecv.AsyncSniffer._run`'s source, that
+  an exception raised from a `prn()` callback is caught there but causes
+  scapy to drop the whole capture socket and stop sniffing — the reasoning
+  behind `_c5_sniff_loop()`'s own per-packet `try/except`.
+- Syntax-checked (`ast.parse`) every edited Python file and the new
+  `_c5_link.py` module.
+- Brace/paren-balance-checked the companion firmware's `main.cpp` (no C++
+  compiler available in this environment); not compiled or flashed.
+
+No on-device run, `make lint`, or `make test` has been performed.

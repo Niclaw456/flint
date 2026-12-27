@@ -1,0 +1,193 @@
+"""Serial transport for the ESP32-C5 slave dongle.
+
+This talks the line-based protocol implemented by the `c5-slave` firmware
+(a separate PlatformIO project — see docs/c5-slave-protocol.md for the full
+spec). It is deliberately a thin, dumb transport: all the Wi-Fi-specific
+packet dissection lives in flint/hal/real/wifi.py, next to the existing USB
+dongle code it mirrors.
+
+Not covered yet (see docs/c5-slave-protocol.md "Known limitations"):
+auto-discovery beyond the fixed candidate list below, firmware version
+negotiation, and anything beyond one slave at a time.
+"""
+from __future__ import annotations
+
+import glob
+import queue
+import threading
+
+from flint.core.errors import FlintHWUnavailableError
+
+_BAUD = 921600
+_HANDSHAKE_TIMEOUT_S = 2.0
+_COMMAND_TIMEOUT_S = 3.0
+
+# Tried in order when no port is configured explicitly. USB-CDC ACM
+# (most ESP32-C5 boards) shows up as ttyACM*; a handful of boards' USB
+# bridges instead enumerate as ttyUSB*.
+_CANDIDATE_PORT_GLOBS = ("/dev/ttyACM*", "/dev/ttyUSB*")
+
+
+def _candidate_ports() -> list[str]:
+    ports: list[str] = []
+    for pattern in _CANDIDATE_PORT_GLOBS:
+        ports.extend(sorted(glob.glob(pattern)))
+    return ports
+
+
+class C5Link:
+    """One open connection to a C5 slave. Not thread-safe to use from two
+    threads at once for *commands* (PING/CH/SNIFF/...) — only one command
+    is ever in flight at a time in this codebase (guarded by _LOCK in
+    RealWifiHAL) — but the packet queue is safe to drain from a different
+    thread than the one sending commands.
+    """
+
+    def __init__(self, serial_obj, port_name: str) -> None:
+        self._serial = serial_obj
+        self.port_name = port_name
+        self._packets: "queue.Queue[dict]" = queue.Queue(maxsize=4096)
+        self._replies: "queue.Queue[str]" = queue.Queue()
+        self._stop = threading.Event()
+        self._reader = threading.Thread(target=self._read_loop, daemon=True)
+        self._reader.start()
+
+    # -- lifecycle --------------------------------------------------------
+
+    @classmethod
+    def open(cls, port: "str | None" = None) -> "C5Link":
+        try:
+            import serial  # pyserial
+        except ImportError as exc:
+            raise FlintHWUnavailableError(
+                "pyserial is not installed — required for the ESP32-C5 slave"
+            ) from exc
+
+        ports = [port] if port else _candidate_ports()
+        if not ports:
+            raise FlintHWUnavailableError("no USB-serial port found for a C5 slave")
+
+        last_error: "Exception | None" = None
+        for candidate in ports:
+            try:
+                ser = serial.Serial(candidate, _BAUD, timeout=0.2)
+            except Exception as exc:  # port busy, permissions, unplugged mid-scan, ...
+                last_error = exc
+                continue
+            link = cls(ser, candidate)
+            try:
+                link._handshake()
+            except Exception as exc:
+                last_error = exc
+                link.close()
+                continue
+            return link
+
+        raise FlintHWUnavailableError(
+            f"no C5 slave answered on {ports}" + (f" ({last_error})" if last_error else "")
+        )
+
+    def _handshake(self) -> None:
+        # The firmware also sends an unsolicited "READY ..." line right
+        # after boot/reset; a fresh pyserial open can race it (missed
+        # entirely, or swallowed as the first reply below). PING is the
+        # reliable handshake either way.
+        reply = self.command("PING", timeout=_HANDSHAKE_TIMEOUT_S)
+        if not reply.startswith("PONG"):
+            raise FlintHWUnavailableError(f"unexpected handshake reply: {reply!r}")
+
+    def close(self) -> None:
+        self._stop.set()
+        try:
+            self._serial.close()
+        except Exception:
+            pass
+        if self._reader.is_alive() and threading.current_thread() is not self._reader:
+            self._reader.join(timeout=1.0)
+
+    # -- commands -----------------------------------------------------------
+
+    def command(self, line: str, timeout: float = _COMMAND_TIMEOUT_S) -> str:
+        """Send one command line and return the firmware's one-line reply
+        (OK ..., ERR ..., PONG ..., or STATUS ...). Raises
+        FlintHWUnavailableError on a serial-level failure or timeout.
+
+        `PKT ...` lines are never returned here — the reader thread routes
+        those to the packet queue instead (see pop_packet()).
+        """
+        try:
+            self._serial.write((line.strip() + "\n").encode("ascii", errors="replace"))
+        except Exception as exc:
+            raise FlintHWUnavailableError(f"write to {self.port_name} failed: {exc}") from exc
+
+        try:
+            return self._replies.get(timeout=timeout)
+        except queue.Empty:
+            raise FlintHWUnavailableError(
+                f"no reply from C5 slave on {self.port_name} to {line!r}"
+            ) from None
+
+    # -- packets --------------------------------------------------------------
+
+    def pop_packet(self, timeout: "float | None") -> "dict | None":
+        """Return the next captured frame as {"channel", "rssi", "data"} (data
+        is raw bytes), or None if nothing arrived within `timeout` seconds."""
+        try:
+            return self._packets.get(timeout=timeout)
+        except queue.Empty:
+            return None
+
+    def drain_packets(self) -> None:
+        while True:
+            try:
+                self._packets.get_nowait()
+            except queue.Empty:
+                return
+
+    # -- internals --------------------------------------------------------
+
+    def _read_loop(self) -> None:
+        buf = b""
+        while not self._stop.is_set():
+            try:
+                chunk = self._serial.read(4096)
+            except Exception:
+                return
+            if not chunk:
+                continue
+            buf += chunk
+            while b"\n" in buf:
+                raw_line, buf = buf.split(b"\n", 1)
+                line = raw_line.decode("ascii", errors="replace").strip("\r").strip()
+                if not line:
+                    continue
+                if line.startswith("PKT "):
+                    pkt = _parse_pkt_line(line)
+                    if pkt is not None:
+                        try:
+                            self._packets.put_nowait(pkt)
+                        except queue.Full:
+                            pass  # back-pressure: drop rather than block the reader
+                elif line.startswith("READY"):
+                    continue  # unsolicited boot banner, not a reply to anything
+                else:
+                    self._replies.put(line)
+
+
+def _parse_pkt_line(line: str) -> "dict | None":
+    # "PKT <channel> <rssi> <len> <hexbytes>"
+    parts = line.split(" ", 4)
+    if len(parts) != 5:
+        return None
+    try:
+        channel = int(parts[1])
+        rssi = int(parts[2])
+        declared_len = int(parts[3])
+        data = bytes.fromhex(parts[4])
+    except ValueError:
+        return None
+    if len(data) != declared_len:
+        # Truncated/garbled line (e.g. a USB hiccup) — better to drop the
+        # frame than hand a mis-sized buffer to Dot11().
+        return None
+    return {"channel": channel, "rssi": rssi, "data": data}

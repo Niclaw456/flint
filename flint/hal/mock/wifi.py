@@ -33,6 +33,11 @@ class MockWifiHAL(WifiPort):
         self._nexmon_fw_active: bool = True
         self._nexmon_monitor_active: bool = False
         self._nexmon_channel: int = 1
+        # C5 slave: unlike nexmon, there's no separate "firmware active"
+        # step — a real slave either answers PING over serial or it
+        # doesn't — so the mock always reports one as plugged in and ready.
+        self._c5_connected: bool = False
+        self._c5_channel: int = 1
 
     def scan(self) -> list[dict]:
         time.sleep(0.1)
@@ -266,3 +271,25 @@ class MockWifiHAL(WifiPort):
         if not self._nexmon_monitor_active:
             raise FlintHWUnavailableError("nexmon monitor mode not active — enable it before setting a channel")
         self._nexmon_channel = channel
+
+    # ------------------------------------------------------------------
+    # C5 slave (mirrors the nexmon_* mocks above, minus the activate/
+    # reboot steps — see RealWifiHAL.c5_* for what this models).
+    # ------------------------------------------------------------------
+
+    def c5_ready(self) -> bool:
+        # Always "pluggable" in the mock, same spirit as nexmon_fw_active
+        # defaulting True — this is a software test double, not a stand-in
+        # for "is a slave physically plugged in right now".
+        return True
+
+    def c5_connect(self) -> None:
+        self._c5_connected = True
+
+    def c5_disconnect(self) -> None:
+        self._c5_connected = False
+
+    def c5_set_channel(self, channel: int) -> None:
+        if not self._c5_connected:
+            raise FlintHWUnavailableError("C5 slave not connected — connect it before setting a channel")
+        self._c5_channel = channel

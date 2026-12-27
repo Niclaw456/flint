@@ -24,6 +24,7 @@ from tools.wifi._iface import (
     enter_monitor_mode,
     exit_monitor_mode,
     monitor_source_ready,
+    run_c5_channel_sweep,
     run_onboard_channel_sweep,
 )
 
@@ -145,6 +146,8 @@ class DeviceFinder(NavigationMixin):
 
             if self._monitor_source == "onboard":
                 self._worker_onboard(self._mon_iface)
+            elif self._monitor_source == "c5":
+                self._worker_c5(self._mon_iface)
             else:
                 self._worker_dongle(self._mon_iface)
 
@@ -220,6 +223,29 @@ class DeviceFinder(NavigationMixin):
             entry["essid"] = beacon.get("ssid") or entry["essid"]
             if beacon.get("channel"):
                 entry["channel"] = beacon["channel"]
+            # Onboard beacons never carry a real per-frame rssi (power stays
+            # whatever _poll_onboard_rssi last found for this bssid), but a
+            # beacon dict from another source might — harmless no-op here
+            # since onboard's own beacon dicts never set this key.
+            if beacon.get("rssi"):
+                entry["power"] = beacon["rssi"]
+
+    def _worker_c5(self, mon_iface: str) -> None:
+        """Same shape as _worker_onboard(), minus the RSSI-polling thread:
+        each beacon the ESP32-C5 slave reports already carries its own
+        correct per-frame RSSI (see docs/c5-slave-protocol.md), so there's
+        nothing to opportunistically back-fill the way onboard needs."""
+        def on_hop_error(exc: Exception) -> None:
+            self._error = f"Channel hop: {exc}"
+            self._running = False
+
+        run_c5_channel_sweep(
+            self._ctx,
+            mon_iface,
+            self._on_onboard_beacon,
+            lambda: not self._running,
+            on_hop_error,
+        )
 
     def _poll_onboard_rssi(self) -> None:
         while self._running:
@@ -401,7 +427,7 @@ class DeviceFinder(NavigationMixin):
         if not clients:
             msg = (
                 tr('Client list needs a USB monitor dongle')
-                if self._monitor_source == "onboard"
+                if self._monitor_source in ("onboard", "c5")
                 else tr('No devices connected to this network yet')
             )
             c.text(

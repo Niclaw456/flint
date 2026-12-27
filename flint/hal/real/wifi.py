@@ -10,6 +10,7 @@ from typing import Callable, Iterator
 
 from flint.core.errors import FlintHWUnavailableError
 from flint.hal.ports import WifiPort
+from flint.hal.real._c5_link import C5Link
 from flint.hal.real._privileged import helper
 
 ExecFn = Callable[[list[str]], tuple[int, str]]
@@ -128,6 +129,10 @@ class RealWifiHAL(WifiPort):
         self._nexmon_fw_path = nexmon_fw_path
         self._live_fw_path = live_fw_path
         self._boot_time_fn = boot_time_fn
+        # C5 slave (see "C5 slave" section below): one link at a time,
+        # opened lazily on first use and torn down by c5_disconnect().
+        self._c5_lock = threading.Lock()
+        self._c5: "C5Link | None" = None
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -522,10 +527,27 @@ class RealWifiHAL(WifiPort):
 
         Blocking. Returns when stop_flag() is True.
         """
+        if interface == "c5":
+            self._c5_sniff_loop(self._probe_handler(callback), stop_flag)
+            return
+
         try:
-            from scapy.all import Dot11, Dot11Elt, sniff as scapy_sniff  # type: ignore[attr-defined]
+            from scapy.all import sniff as scapy_sniff  # type: ignore[attr-defined]
         except ImportError as exc:
             raise FlintHWUnavailableError("scapy is not installed") from exc
+
+        scapy_sniff(
+            iface=interface,
+            prn=self._probe_handler(callback),
+            stop_filter=lambda _: stop_flag(),
+            store=0,
+        )
+
+    def _probe_handler(
+        self,
+        callback: Callable[[str, str, "int | None"], None],
+    ) -> Callable[[object], None]:
+        from scapy.layers.dot11 import Dot11, Dot11Elt
 
         def _handler(pkt: object) -> None:
             pkt = _as_dot11(pkt)
@@ -548,12 +570,7 @@ class RealWifiHAL(WifiPort):
             rssi: int | None = getattr(pkt, "dBm_AntSignal", None)
             callback(src.upper(), ssid, rssi)
 
-        scapy_sniff(
-            iface=interface,
-            prn=_handler,
-            stop_filter=lambda _: stop_flag(),
-            store=0,
-        )
+        return _handler
 
     def sniff_packets(
         self,
@@ -562,6 +579,22 @@ class RealWifiHAL(WifiPort):
         stop_flag: Callable[[], bool],
     ) -> None:
         import time as _time
+
+        if interface == "c5":
+            link = self._c5_require_link()
+            while not stop_flag():
+                count = 0
+                channel = 0
+                deadline = _time.monotonic() + 1.0
+                while _time.monotonic() < deadline and not stop_flag():
+                    remaining = deadline - _time.monotonic()
+                    pkt = link.pop_packet(timeout=max(0.0, min(0.2, remaining)))
+                    if pkt is not None:
+                        count += 1
+                        channel = pkt["channel"]
+                if not stop_flag():
+                    on_tick(channel, count)
+            return
 
         try:
             from scapy.all import sniff as scapy_sniff
@@ -599,6 +632,10 @@ class RealWifiHAL(WifiPort):
         stop_flag: Callable[[], bool],
         timeout: float | None = None,
     ) -> None:
+        if interface == "c5":
+            self._c5_sniff_loop(self._beacon_handler(on_beacon, stop_flag), stop_flag, timeout=timeout)
+            return
+
         try:
             from scapy.all import sniff as scapy_sniff
             handle = self._beacon_handler(on_beacon, stop_flag)
@@ -643,11 +680,24 @@ class RealWifiHAL(WifiPort):
                         ssid = elt.info.decode("utf-8", errors="replace")
                     except Exception:
                         ssid = ""
-                elif elt.ID == 3 and elt.info:
+                elif elt.ID == 3:
+                    # Some scapy versions dissect a DS Parameter Set IE as a
+                    # Dot11EltDSSSet subclass with its own `channel` field
+                    # instead of the generic Dot11Elt's `info` bytes — try
+                    # that first, then fall back to parsing `info` for
+                    # scapy versions that leave it as a plain Dot11Elt.
+                    # Wrapped in try/except, like the SSID branch above, so
+                    # an unexpected shape here can't blow up the whole walk
+                    # (and, for callers on scapy_sniff(), kill the capture
+                    # socket entirely).
                     try:
-                        channel_ie = int(elt.info[0])
+                        parsed = getattr(elt, "channel", None)
+                        if parsed is None and elt.info:
+                            parsed = elt.info[0]
+                        if parsed:
+                            channel_ie = int(parsed)
                     except Exception:
-                        channel_ie = 0
+                        pass
                 elt = elt.payload.getlayer(Dot11Elt) if elt.payload else None
             channel = 0
             if pkt.haslayer(RadioTap):  # type: ignore[attr-defined]
@@ -674,6 +724,15 @@ class RealWifiHAL(WifiPort):
         on_beacon: Callable[[dict], None],
         stop_flag: Callable[[], bool],
     ) -> Iterator[Callable[[float | None], None]]:
+        if interface == "c5":
+            handle = self._beacon_handler(on_beacon, stop_flag)
+
+            def _c5_capture_window(timeout: float | None) -> None:
+                self._c5_sniff_loop(handle, stop_flag, timeout=timeout)
+
+            yield _c5_capture_window
+            return
+
         try:
             from scapy.all import conf, sniff as scapy_sniff
             handle = self._beacon_handler(on_beacon, stop_flag)
@@ -704,12 +763,33 @@ class RealWifiHAL(WifiPort):
         on_frame: Callable[[dict], None],
         stop_flag: Callable[[], bool],
     ) -> None:
+        if interface == "c5":
+            # No kernel-level EAPOL BPF filter available over the serial
+            # link — the handler below already checks haslayer(EAPOL), so
+            # this only costs a little extra dissection, not correctness.
+            self._c5_sniff_loop(self._eapol_handler(on_frame, stop_flag), stop_flag)
+            return
+
         try:
             from scapy.all import sniff as scapy_sniff
-            from scapy.layers.dot11 import Dot11, RadioTap
-            from scapy.layers.eap import EAPOL
         except ImportError as exc:
             raise FlintHWUnavailableError("scapy is not installed") from exc
+
+        scapy_sniff(
+            iface=interface,
+            prn=self._eapol_handler(on_frame, stop_flag),
+            filter="ether proto 0x888e",
+            stop_filter=lambda _: stop_flag(),
+            store=False,
+        )
+
+    def _eapol_handler(
+        self,
+        on_frame: Callable[[dict], None],
+        stop_flag: Callable[[], bool],
+    ) -> Callable[[object], None]:
+        from scapy.layers.dot11 import Dot11, RadioTap
+        from scapy.layers.eap import EAPOL
 
         def _handle(pkt: object) -> None:
             if stop_flag():
@@ -754,13 +834,7 @@ class RealWifiHAL(WifiPort):
 
             on_frame({"bssid": bssid, "client_mac": client_mac, "msg_num": msg_num, "channel": channel})
 
-        scapy_sniff(
-            iface=interface,
-            prn=_handle,
-            filter="ether proto 0x888e",
-            stop_filter=lambda _: stop_flag(),
-            store=False,
-        )
+        return _handle
 
     def inject_eapol_msg1(
         self,
@@ -770,7 +844,6 @@ class RealWifiHAL(WifiPort):
         channel: int,
     ) -> None:
         try:
-            from scapy.all import sendp
             from scapy.layers.dot11 import Dot11, Dot11QoS, RadioTap
             from scapy.layers.eap import EAPOL
             from scapy.packet import Raw
@@ -803,9 +876,8 @@ class RealWifiHAL(WifiPort):
             + bytes([0x00, 0x00])   # Key Data Length: 0
         )
 
-        pkt = (
-            RadioTap()
-            / Dot11(
+        dot11_frame = (
+            Dot11(
                 type=2,             # Data
                 subtype=8,          # QoS Data
                 addr1=client_mac,
@@ -817,6 +889,12 @@ class RealWifiHAL(WifiPort):
             / Raw(load=eapol_key_body)
         )
 
+        if interface == "c5":
+            self._c5_send_raw(bytes(dot11_frame))
+            return
+
+        from scapy.all import sendp
+        pkt = RadioTap() / dot11_frame
         sendp(pkt, iface=interface, verbose=False, count=1)
 
     def sniff_pwnagotchi(
@@ -825,6 +903,20 @@ class RealWifiHAL(WifiPort):
         on_peer: Callable[[dict], None],
         stop_flag: Callable[[], bool],
     ) -> None:
+        if interface == "c5":
+            # Not implemented: the JSON payload below is located by a fixed
+            # byte offset into the *whole* captured frame (RadioTap header
+            # included), calibrated against what a real USB dongle capture
+            # produces. This HAL builds its own RadioTap header for C5
+            # frames (see _c5_build_packet) whose length isn't guaranteed to
+            # match that offset, and this hasn't been validated against a
+            # real pwnagotchi beacon over the C5 link — rather than guess
+            # and risk silently parsing garbage, this is left unsupported
+            # for now. See docs/c5-slave-protocol.md "Known limitations".
+            raise FlintHWUnavailableError(
+                "Pwnagotchi detection is not yet supported on the ESP32-C5 slave"
+            )
+
         try:
             import json as _json
             from scapy.all import sniff as scapy_sniff
@@ -884,6 +976,133 @@ class RealWifiHAL(WifiPort):
             stop_filter=lambda _: stop_flag(),
             store=False,
         )
+
+    # ------------------------------------------------------------------
+    # C5 slave (see base.py's wifi_c5_* docstrings and
+    # docs/c5-slave-protocol.md). These four are the only methods that
+    # touch _c5_link.C5Link directly; every wifi_sniff_*/inject_*/
+    # beacon_capture_session method above reaches it only through
+    # _c5_require_link()/_c5_sniff_loop()/_c5_send_raw() below.
+    # ------------------------------------------------------------------
+
+    def c5_ready(self) -> bool:
+        with self._c5_lock:
+            if self._c5 is not None:
+                return True
+        try:
+            probe = C5Link.open()
+        except FlintHWUnavailableError:
+            return False
+        probe.close()
+        return True
+
+    def c5_connect(self) -> None:
+        with self._c5_lock:
+            if self._c5 is not None:
+                return
+            self._c5 = C5Link.open()
+
+    def c5_disconnect(self) -> None:
+        with self._c5_lock:
+            if self._c5 is not None:
+                self._c5.close()
+                self._c5 = None
+
+    def c5_set_channel(self, channel: int) -> None:
+        link = self._c5_require_link()
+        reply = link.command(f"CH {int(channel)}")
+        if not reply.startswith("OK"):
+            raise FlintHWUnavailableError(f"C5 slave rejected channel {channel}: {reply}")
+
+    def _c5_require_link(self) -> C5Link:
+        with self._c5_lock:
+            if self._c5 is None:
+                raise FlintHWUnavailableError(
+                    "C5 slave not connected — call wifi_c5_connect() first"
+                )
+            return self._c5
+
+    def _c5_send_raw(self, frame: bytes) -> None:
+        """Transmit raw 802.11 frame bytes (no RadioTap) via the slave's
+        generic TX command — used for anything this HAL crafts itself
+        (deauth, the EAPOL Msg1 force-reauth frame, ...) so the attack logic
+        stays in Python next to the USB-dongle version instead of being
+        duplicated in firmware."""
+        link = self._c5_require_link()
+        reply = link.command(f"TX {frame.hex()}")
+        if not reply.startswith("OK"):
+            raise FlintHWUnavailableError(f"C5 slave TX failed: {reply}")
+
+    def _c5_sniff_loop(
+        self,
+        handle: Callable[[object], None],
+        stop_flag: Callable[[], bool],
+        timeout: "float | None" = None,
+    ) -> None:
+        """Drive `handle` (one of this class's _*_handler() closures) from
+        the C5 slave's packet stream instead of scapy's own sniff() engine.
+
+        Each captured frame already carries its own channel + RSSI from the
+        slave's own protocol (see docs/c5-slave-protocol.md), so rather than
+        teach scapy to read our custom serial transport, each frame is
+        wrapped as `RadioTap(dBm_AntSignal=.., ChannelFrequency=..) /
+        Dot11(raw_bytes)` — a packet scapy-side code already knows how to
+        read via RadioTap's dBm_AntSignal/Channel fields exactly like a real
+        capture — and handed straight to `handle`, bypassing scapy_sniff()
+        and its socket/select machinery entirely.
+        """
+        link = self._c5_require_link()
+        deadline = time.monotonic() + timeout if timeout is not None else None
+        while not stop_flag():
+            if deadline is not None and time.monotonic() >= deadline:
+                return
+            remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
+            pkt = link.pop_packet(timeout=0.2 if remaining is None else min(0.2, remaining))
+            if pkt is None:
+                continue
+            built = _c5_build_packet(pkt["channel"], pkt["rssi"], pkt["data"])
+            if built is None:
+                continue
+            try:
+                handle(built)
+            except Exception:
+                # A handler raising here (e.g. an IE this scapy version
+                # dissects unexpectedly) must never kill the whole capture
+                # session over one odd frame — unlike scapy_sniff's own
+                # engine, which treats a prn() exception as a dead socket
+                # and stops sniffing entirely. Drop the frame, keep going.
+                continue
+
+
+def _c5_build_packet(channel: int, rssi: int, raw: bytes) -> "object | None":
+    """Wrap one C5-captured frame as RadioTap()/Dot11(raw) so it can be fed
+    to the same scapy-dissection handlers the real USB dongle path uses.
+    Returns None (and drops the frame) if `raw` isn't a well-formed 802.11
+    frame scapy can dissect — a malformed/garbled serial line should never
+    crash a capture session.
+
+    Deliberately does NOT set RadioTap's Channel/ChannelFrequency field,
+    even though this HAL already knows the right channel from the slave's
+    own PKT line (the `channel` argument). _beacon_handler reads channel
+    two ways: RadioTap first, falling back to the beacon's own DS Parameter
+    Set IE only if RadioTap didn't have it. A beacon genuinely captured
+    over the air already carries that IE with the right *channel number*;
+    but RadioTap's Channel field is a *frequency* in at least some scapy
+    versions, and populating it would win over the correct IE and report
+    frequency where a channel number is expected everywhere else in Flint
+    (e.g. matched against the 1-13 sweep list). Leaving it unset means
+    beacons fall through to the IE, same as the onboard/nexmon path
+    already relies on (nexmon never has RadioTap either — see ADR-0033).
+    sniff_eapol's data frames carry no such IE, so c5 EAPOL captures will
+    report channel 0 (unknown) rather than risk the same ambiguity."""
+    try:
+        from scapy.layers.dot11 import Dot11, RadioTap
+    except ImportError:
+        return None
+    try:
+        return RadioTap(dBm_AntSignal=int(rssi), present="Flags+dBm_AntSignal") / Dot11(raw)
+    except Exception:
+        return None
 
 
 # ---------------------------------------------------------------------------

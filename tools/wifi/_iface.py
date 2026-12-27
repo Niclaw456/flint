@@ -40,6 +40,12 @@ _ONBOARD_SNIFF_WINDOW_S = 2.0
 # they existed only to reduce exposure to a bug that no longer exists.
 _POST_CAPTURE_SETTLE_S = 3.0
 
+# ESP32-C5 slave: every 2.4GHz channel, the slave itself has no wedge risk
+# (it's a plain serial link, not the onboard SDIO chip — see ADR-0040 above),
+# so there's no need to limit this to 3 fixed channels like onboard does.
+_C5_CHANNELS = tuple(range(1, 14))
+_C5_SNIFF_WINDOW_S = 1.0
+
 
 def enter_monitor_mode(ctx: Any, fallback: str) -> str:
     """Turn monitor mode on for the user's configured source and return the iface to sniff on.
@@ -52,10 +58,18 @@ def enter_monitor_mode(ctx: Any, fallback: str) -> str:
     HAL raises FlintHWUnavailableError if the nexmon firmware isn't active
     yet (the NexmonGate/MonitorSourceGate on the tool's own screen should
     have already caught that case, but this guards direct callers too).
+    "c5" opens the serial link to the ESP32-C5 slave via
+    ctx.hal.wifi_c5_connect() and always returns the pseudo-interface "c5" —
+    the sentinel string every wifi_sniff_*/inject_* HAL method checks for to
+    take the serial-link path instead of a real kernel netdev.
     """
-    if PrefsStore.load().monitor_source == "onboard":
+    source = PrefsStore.load().monitor_source
+    if source == "onboard":
         ctx.hal.wifi_nexmon_swap(True)
         return "wlan0"
+    if source == "c5":
+        ctx.hal.wifi_c5_connect()
+        return "c5"
     return ctx.hal.wifi_monitor_mode(resolve_monitor_iface(ctx, fallback))
 
 
@@ -66,8 +80,11 @@ def monitor_source_ready(ctx: Any) -> bool:
     background-probed gate (MonitorGate / MonitorSourceGate).
     """
     try:
-        if PrefsStore.load().monitor_source == "onboard":
+        source = PrefsStore.load().monitor_source
+        if source == "onboard":
             return bool(ctx.hal.wifi_nexmon_fw_active())
+        if source == "c5":
+            return bool(ctx.hal.wifi_c5_ready())
         return ctx.hal.wifi_monitor_iface() is not None
     except Exception:
         return False
@@ -75,10 +92,47 @@ def monitor_source_ready(ctx: Any) -> bool:
 
 def exit_monitor_mode(ctx: Any, iface: str) -> None:
     """Turn monitor mode off for the user's configured source. Mirrors enter_monitor_mode()."""
-    if PrefsStore.load().monitor_source == "onboard":
+    source = PrefsStore.load().monitor_source
+    if source == "onboard":
         ctx.hal.wifi_nexmon_swap(False)
+    elif source == "c5":
+        ctx.hal.wifi_c5_disconnect()
     else:
         ctx.hal.wifi_disable_monitor_mode(iface)
+
+
+def run_c5_channel_sweep(
+    ctx: Any,
+    interface: str,
+    on_beacon: Callable[[dict], None],
+    stop_flag: Callable[[], bool],
+    on_error: Callable[[Exception], None],
+) -> None:
+    """Capture every 2.4GHz channel in turn over the ESP32-C5 slave.
+
+    Mirrors run_onboard_channel_sweep()'s shape (same capture_window/
+    beacon_capture_session pattern) but without any of the SDIO-wedge
+    bookkeeping above — the C5 link is a plain serial port, so there's no
+    settle delay needed between channel changes and no reason to limit the
+    sweep to 3 channels. Each captured beacon already carries its own real
+    per-frame RSSI (see docs/c5-slave-protocol.md), unlike onboard's beacons,
+    which is why callers of this don't need onboard's separate RSSI-polling
+    thread.
+    """
+    channel_index = 0
+    while not stop_flag():
+        try:
+            ctx.hal.wifi_c5_set_channel(_C5_CHANNELS[channel_index])
+        except Exception as exc:
+            on_error(exc)
+            return
+        if stop_flag():
+            return
+
+        with ctx.hal.wifi_beacon_capture_session(interface, on_beacon, stop_flag) as capture_window:
+            capture_window(_C5_SNIFF_WINDOW_S)
+
+        channel_index = (channel_index + 1) % len(_C5_CHANNELS)
 
 
 def run_onboard_channel_sweep(

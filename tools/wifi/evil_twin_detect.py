@@ -21,6 +21,7 @@ from tools.wifi._iface import (
     enter_monitor_mode,
     exit_monitor_mode,
     monitor_source_ready,
+    run_c5_channel_sweep,
     run_onboard_channel_sweep,
 )
 
@@ -158,8 +159,17 @@ class EvilTwinDetect:
                 stop_event.set()
                 self._running = False
 
-            if PrefsStore.load().monitor_source == "onboard":
+            source = PrefsStore.load().monitor_source
+            if source == "onboard":
                 run_onboard_channel_sweep(
+                    ctx,
+                    self._iface,
+                    self._process_beacon,
+                    stop_event.is_set,
+                    on_hop_error,
+                )
+            elif source == "c5":
+                run_c5_channel_sweep(
                     ctx,
                     self._iface,
                     self._process_beacon,

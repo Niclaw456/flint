@@ -15,7 +15,12 @@ from flint.ui.primitives import draw_tool_header, HEADER_H
 from flint.ui.theme import Theme
 from pixie.screens.param_screen import ParamDef
 from pixie.widgets import ScrollableTable, ROW_H
-from tools.wifi._iface import enter_monitor_mode, exit_monitor_mode, run_onboard_channel_sweep
+from tools.wifi._iface import (
+    enter_monitor_mode,
+    exit_monitor_mode,
+    run_c5_channel_sweep,
+    run_onboard_channel_sweep,
+)
 
 _HEADER_H = HEADER_H  # ADR-0020: tracks the draw_tool_header strip height
 _PAD_X = 4
@@ -218,8 +223,15 @@ class BeaconMonitor:
                 stop_event.set()
                 self._running = False
 
-            if PrefsStore.load().monitor_source == "onboard":
+            source = PrefsStore.load().monitor_source
+            if source == "onboard":
                 run_onboard_channel_sweep(ctx, mon_iface, on_beacon, stop_event.is_set, on_hop_error)
+            elif source == "c5":
+                # Like onboard, the C5 slave is a single-radio device with
+                # no kernel netdev for an external hopper to drive — without
+                # this it would just sit on whatever channel it last had,
+                # same reasoning as device_finder.py's _worker_c5().
+                run_c5_channel_sweep(ctx, mon_iface, on_beacon, stop_event.is_set, on_hop_error)
             else:
                 ctx.hal.wifi_sniff_beacons(
                     mon_iface,
