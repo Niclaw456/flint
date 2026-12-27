@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flint VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-16 11:45-0300\n"
+"POT-Creation-Date: 2026-12-27 16:09+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1326,7 +1326,7 @@ msgid ""
 "ESC     Back to Status\n"
 "\n"
 "# Controls — Monitor\n"
-"4       Toggle source: USB Dongle / Onboard (nexmon)\n"
+"4       Cycle source: USB Dongle / Onboard (nexmon) / ESP32-C5 Slave\n"
 "▲▼      Select an adapter\n"
 "OK      Toggle monitor / managed\n"
 "5       Detect adapters again\n"
@@ -1720,6 +1720,12 @@ msgstr ""
 
 #, python-brace-format
 msgid "ERROR: {value_0}"
+msgstr ""
+
+msgid "ESP32-C5 SLAVE"
+msgstr ""
+
+msgid "ESP32-C5 Slave"
 msgstr ""
 
 msgid "ESSID"
@@ -5277,7 +5283,13 @@ msgstr ""
 msgid "no response (tag lost?)"
 msgstr ""
 
+msgid "no slave"
+msgstr ""
+
 msgid "none"
+msgstr ""
+
+msgid "not detected — check USB cable"
 msgstr ""
 
 #, python-brace-format
@@ -5315,6 +5327,9 @@ msgid "raw capture"
 msgstr ""
 
 msgid "reader, flat and centered."
+msgstr ""
+
+msgid "ready — plug in over USB"
 msgstr ""
 
 msgid "reboot"
