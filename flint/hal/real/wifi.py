@@ -1037,6 +1037,18 @@ class RealWifiHAL(WifiPort):
                     # matters for cleanup; failing to ask the firmware to
                     # stop sniffing first isn't worth raising over.
                     pass
+                try:
+                    # A continuous DEAUTH (c5_start_deauth) runs entirely on
+                    # the slave's own chip, independent of this serial link
+                    # — closing the link below does NOT stop it. Without
+                    # this, leaving a deauth tool (navigating away, an
+                    # error, the app being closed) would leave the chip
+                    # flooding deauth frames indefinitely with no way to
+                    # stop it except unplugging it. Best-effort, same
+                    # reasoning as SNIFF 0 above.
+                    self._c5.command("STOP")
+                except Exception:
+                    pass
                 self._c5.close()
                 self._c5 = None
 
@@ -1045,6 +1057,28 @@ class RealWifiHAL(WifiPort):
         reply = link.command(f"CH {int(channel)}")
         if not reply.startswith("OK"):
             raise FlintHWUnavailableError(f"C5 slave rejected channel {channel}: {reply}")
+
+    def c5_start_deauth(self, bssid: str, client: str) -> None:
+        # A count of exactly 0 is the firmware's signal for "continuous,
+        # heartbeat, run until STOP" (see cmd_deauth() in c5-slave/src/
+        # main.cpp) rather than the normal finite-count behavior — the same
+        # command, just a different argument, so no new wire-protocol verb
+        # was needed for this.
+        link = self._c5_require_link()
+        link.reset_deauth_count()
+        reply = link.command(f"DEAUTH {bssid} {client} 0")
+        if not reply.startswith("OK"):
+            raise FlintHWUnavailableError(f"C5 slave rejected DEAUTH: {reply}")
+
+    def c5_deauth_count(self) -> "int | None":
+        link = self._c5_require_link()
+        return link.latest_deauth_count()
+
+    def c5_stop_deauth(self) -> None:
+        link = self._c5_require_link()
+        reply = link.command("STOP")
+        if not reply.startswith("OK"):
+            raise FlintHWUnavailableError(f"C5 slave rejected STOP: {reply}")
 
     def _c5_require_link(self) -> C5Link:
         with self._c5_lock:

@@ -22,9 +22,17 @@ class MonitorSourceGate:
     MonitorGate/NexmonGate's check/blocked/on_key/render shape so a tool can
     swap one for the other with no other changes.
 
-    Tools that only ever work over a dongle (wifi_deauth, beacon_spam,
-    eapol_inject, evil_twin, wps_attack — nexmon on this chip has no
-    injection) must keep using MonitorGate directly, not this gate.
+    Tools that only ever work over a dongle (beacon_spam, eapol_inject,
+    evil_twin, wps_attack — nexmon on this chip has no injection) must keep
+    using MonitorGate directly, not this gate.
+
+    wifi_deauth is a partial exception: it supports "dongle" and "c5" (the
+    C5 slave's firmware can send deauth frames itself — see
+    wifi_c5_start_deauth() in flint/hal/base.py) but still can't do
+    "onboard", for the same nexmon-has-no-injection reason as the tools
+    above. It uses this gate (so "c5" is recognized as ready) but adds its
+    own extra check to refuse "onboard" specifically — see
+    WifiDeauth._source_unsupported() in tools/wifi/wifi_deauth.py.
 
     Usage in a tool:
         __init__:  self._gate = MonitorSourceGate()

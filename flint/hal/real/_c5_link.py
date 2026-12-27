@@ -48,6 +48,17 @@ class C5Link:
         self.port_name = port_name
         self._packets: "queue.Queue[dict]" = queue.Queue(maxsize=4096)
         self._replies: "queue.Queue[str]" = queue.Queue()
+        # Continuous DEAUTH (see cmd_deauth's "count 0" mode in the
+        # firmware): once started, the firmware sends an unsolicited
+        # "DEAUTH <n>" heartbeat line roughly once a second, with no
+        # request behind it and no terminator. Those must never land in
+        # _replies above — if one sat there, a later, unrelated command
+        # (e.g. STOP) would read that stale heartbeat back instead of its
+        # own real reply. So the reader thread below routes lines matching
+        # that shape into this single latest-value slot instead; nothing
+        # here needs a queue of every tick, just the most recent count.
+        self._deauth_lock = threading.Lock()
+        self._deauth_count: "int | None" = None
         self._stop = threading.Event()
         self._reader = threading.Thread(target=self._read_loop, daemon=True)
         self._reader.start()
@@ -144,6 +155,22 @@ class C5Link:
             except queue.Empty:
                 return
 
+    # -- continuous deauth --------------------------------------------------
+
+    def reset_deauth_count(self) -> None:
+        """Call right before starting a new continuous DEAUTH, so a stale
+        heartbeat left over from a previous run can't be mistaken for an
+        update from this one."""
+        with self._deauth_lock:
+            self._deauth_count = None
+
+    def latest_deauth_count(self) -> "int | None":
+        """The most recent running-total reported by an active continuous
+        DEAUTH, or None if no heartbeat has arrived yet (e.g. the very first
+        moment after starting one)."""
+        with self._deauth_lock:
+            return self._deauth_count
+
     # -- internals --------------------------------------------------------
 
     def _read_loop(self) -> None:
@@ -170,8 +197,21 @@ class C5Link:
                             pass  # back-pressure: drop rather than block the reader
                 elif line.startswith("READY"):
                     continue  # unsolicited boot banner, not a reply to anything
+                elif _is_deauth_heartbeat(line):
+                    with self._deauth_lock:
+                        self._deauth_count = int(line.split(" ", 1)[1])
                 else:
                     self._replies.put(line)
+
+
+def _is_deauth_heartbeat(line: str) -> bool:
+    """True for an unsolicited "DEAUTH <n>" running-total line (digits only
+    after the space) from a continuous DEAUTH — but NOT for "DEAUTH START"
+    or any other "DEAUTH ..." reply that's a direct, one-time answer to a
+    command, which must still go to _replies like every other reply."""
+    if not line.startswith("DEAUTH "):
+        return False
+    return line[len("DEAUTH "):].strip().isdigit()
 
 
 def _parse_pkt_line(line: str) -> "dict | None":

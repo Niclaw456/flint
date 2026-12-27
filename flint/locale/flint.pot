@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flint VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-27 16:09+0800\n"
+"POT-Creation-Date: 2026-12-27 18:18+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -3115,6 +3115,9 @@ msgstr ""
 msgid "Onboard (nexmon)"
 msgstr ""
 
+msgid "Onboard Wi-Fi cannot send"
+msgstr ""
+
 msgid "Open"
 msgstr ""
 
@@ -4497,6 +4500,9 @@ msgstr ""
 msgid "Switch"
 msgstr ""
 
+msgid "Switch monitor source to"
+msgstr ""
+
 msgid "Sync"
 msgstr ""
 
@@ -4879,6 +4885,9 @@ msgstr ""
 msgid "USB Dongle"
 msgstr ""
 
+msgid "USB Dongle or ESP32-C5 Slave:"
+msgstr ""
+
 msgid "USER + PASS REQUIRED"
 msgstr ""
 
@@ -5053,6 +5062,9 @@ msgstr ""
 msgid "Whois"
 msgstr ""
 
+msgid "Wi-Fi > Settings > Monitor"
+msgstr ""
+
 msgid "WiFi"
 msgstr ""
 
@@ -5165,6 +5177,9 @@ msgid "checking"
 msgstr ""
 
 msgid "dBm"
+msgstr ""
+
+msgid "deauth frames on this chip."
 msgstr ""
 
 msgid "deauth=-0, fake_auth=-1, arp_replay=-3, injection_test=-9"

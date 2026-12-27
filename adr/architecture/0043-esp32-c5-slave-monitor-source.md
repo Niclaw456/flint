@@ -412,6 +412,124 @@ could not have found. What's still unverified: whether the fixes above
 actually restore capture on real 2.4GHz and 5GHz traffic, and `DEAUTH`/`TX`
 transmission at all (gap #5, the sanity-check override above notwithstanding).
 
+## Amendment: Cardlab-v2 interop — "keep both", not a protocol replacement
+
+After the `SNIFF`/firmware-robustness fixes above, the user asked for this
+chip to talk to their *other*, already-working C5 slave firmware
+(Cardlab-v2's `c5_slave.ino`, a different Cardputer project of theirs, 1342
+lines, read in full for this amendment) — "make it able to talk to the
+cardlab c5 slave... the exact copy of cardlab but in flint."
+
+**Investigation finding: the two firmwares are not just differently-worded
+versions of the same idea — they're architecturally incompatible at the
+wire-protocol level.** This firmware (and every flint HAL method built on
+it — `sniff_probes`, `sniff_beacons`, `sniff_eapol`, `beacon_capture_session`,
+the device-finder/beacon-monitor/MAC-tracker/multi-SSID-tracker/packet-
+monitor/human-detector/evil-twin-detect/pwnagotchi tools and `_c5_build_packet()`'s
+RadioTap-wrapping) is built around the slave streaming **raw captured
+packets** (`PKT <channel> <rssi> <len> <hexbytes>`) and letting the host
+(flint) do all the dissection. Cardlab-v2's C5 slave has **no raw-packet
+mode at all** — it does the thinking on the chip itself and reports only
+finished, task-specific results: a one-shot active scan (`SCAN5` →
+`AP <bssid> <ch> <rssi> <ssid>` lines, no continuous streaming), device
+discovery by probe request only (`SNIFF5` → `DEV <mac> <rssi> <ssid>`, no
+channel field, no raw frames), a Karma listener (`KARMA5` → `HEARD <ssid>`),
+continuous attacks with a running-total heartbeat (`DEAUTH5`/`KICK5`/
+`BADMSG5`/`BSPAM5` → `<VERB> <n>` once a second), an on-chip Evil Portal
+and status web UI (`PORTAL5`/`PORTAL5HTML`/`WEBUI5`, full softAP + captive
+DNS + web server hosted on the C5 itself), join-network attacks
+(`JOIN5`/`DHCPSTARVE5`/`HOSTSCAN5`), and single-AP RSSI tracking (`RSSI5`).
+Only `CAP5` (EAPOL capture) sends anything resembling a raw frame.
+
+Given this, replacing flint's protocol with Cardlab's outright would silently
+break every existing raw-capture tool above (no raw-packet equivalent exists
+in Cardlab's protocol to fall back to) — presented to the user as two
+options (A: keep both — add Cardlab-style commands for the capabilities
+flint doesn't have yet, alongside the existing raw-packet protocol the
+working tools depend on; B: full switch — rebuild the raw-capture tools
+around Cardlab's snapshot/structured-report model, a real behavior change
+for them). **Decision: keep both (A).** This firmware's own command set
+grows to cover Cardlab-equivalent capabilities; flint does not attempt to
+run Cardlab's own unmodified `c5_slave.ino` or its exact wire format, since
+"one firmware, one protocol, superset of both tool sets" is simpler for the
+user than choosing which firmware to flash for which task.
+
+**First slice shipped under this decision (`FW_VERSION` "2" → "3"):**
+continuous deauth/kick, the first item in the user's own priority list
+("fast scan + listen + deauth/kick" first, "build all" eventually, "smaller
+pieces, test as we go"). Rather than adding new `DEAUTH5`/`KICK5` verbs,
+the existing `DEAUTH <bssid> <client> [n]` command gained a new meaning for
+`n == 0` specifically: "run continuously, heartbeat a running total
+(`DEAUTH <n>`) about once a second, until a `STOP` command arrives" — this
+already matches `wifi_deauth.py`'s own existing UI convention ("Count: 0 =
+continuous") and covers both Cardlab's `DEAUTH5` (broadcast: client =
+`FF:FF:FF:FF:FF:FF`) and `KICK5` (targeted: a real client MAC) in the one
+command, the same way this firmware's finite-count `DEAUTH` already did.
+A new `STOP` command cancels it (and is a natural place to cancel future
+continuous modes too, e.g. Karma or beacon spam, when those are added).
+`wifi_deauth.py` itself switched from the dongle-only `MonitorGate` to
+`MonitorSourceGate` (recognizing "c5" as ready) but still refuses "onboard"
+specifically — nexmon has no injection capability on this chip, matching
+`MonitorSourceGate`'s own docstring for the other dongle-only tools.
+`RealWifiHAL.c5_disconnect()` was also hardened to send `STOP` (best-effort,
+same spirit as its existing `SNIFF 0`) before closing the link — a
+continuous attack runs entirely on the slave's own chip, independent of the
+serial link, so closing the link alone would not have stopped one left
+running (e.g. by navigating away from the tool without pressing Stop).
+
+**Not yet done** (explicitly out of scope for this slice, tracked for
+follow-up slices per "smaller pieces, test as we go"): a fast `SCAN`-style
+command for Device Finder, Karma, Evil Portal, beacon spam, EAPOL-capture's
+`BADMSG`-style PMF-bypass flood, and the join-network-based attacks
+(DHCP-starve, host-scan). `WEBUI5`'s chip-hosted status page is judged
+likely unnecessary — flint already has its own web server — pending
+confirmation with the user before building it.
+
+## Amendment: Grove-port detection — hardware research (no code yet)
+
+The user separately asked to detect the C5 slave over the CardputerZero's
+Grove port (HY2.0-4P), not just USB-serial, and specifically asked for this
+to be resolved by research before any code was written. Findings, from
+official M5Stack documentation and this repo's own
+`docs/cardputer/hardware-cardputerzero.md`:
+
+- The Grove port's mode-select pin (`G4_I2C/UART_SW`) **defaults to UART**
+  (LOW) at power-on — no GPIO write is needed for basic UART functionality,
+  which meaningfully de-risks the hardware doc's own
+  "⚠️ Pending — mode switch G4 not implemented" status note. Grove's 5V
+  output, separately, is disabled by default and needs an explicit enable
+  (`G17_GROVE_EN`) — official docs confirm the stock OS already has a
+  "Settings > ExtPort" pattern for this, which flint's own Settings should
+  probably mirror once this is built.
+- **The Grove port shares physical CM0 pins with the Cap-Bus expansion
+  connector — this is a real, confirmed electrical conflict, not just a
+  documentation coincidence.** `hardware-cardputerzero.md`'s own
+  cross-reference (its IR-RX row lists both "G13" and "GPIO13" for the same
+  signal) confirms flint's "G<n>" pin labels *are* the raw CM0 GPIO numbers,
+  not an unrelated sequential scheme. Given that: Grove's G14 (UART TX) is
+  the same physical pin as the Cap-Bus SPI bus's MOSI line (GPIO14 — used by
+  any Cap module that talks SPI: Cap-LoRa-1262, Cap-CC1101, the ST25R3916
+  NFC module), and Grove's G15 (UART RX) is the same physical pin as the
+  Cap-Bus GPS module's own UART TX output (GPIO15). **Practical consequence:
+  a C5 slave on the Grove port cannot be used at the same time as any
+  Cap-Bus module** (the LoRa/CC1101/NFC case this repo already has, or a
+  GPS module) — they would be two devices driving/sensing the same CM0 pin.
+  This needs stating clearly in whatever UI surfaces Grove detection, not
+  just in this ADR.
+- Still unconfirmed on real hardware: whether the Grove port's UART actually
+  reaches Linux as `/dev/ttyS0` (the same device GPS already uses, per
+  ADR-0031 — consistent with the pin-sharing finding above, but not the same
+  thing as proving it) or a different device node. No Grove-specific serial
+  device has been confirmed by an actual read on hardware; only GPS's own
+  use of `/dev/ttyS0` is hardware-confirmed.
+
+**Not yet implemented**: G4/G17 GPIO control (the existing libgpiod-based
+`LinuxGpio` adapter, already used for Cap-Bus control pins, is the intended
+reuse target — see `flint/hal/boards/cardputer.py`), adding `/dev/ttyS0` as
+a candidate port to `_c5_link.py`'s auto-detection, and a Settings UI
+toggle/label. Tracked as a follow-up slice; the user has not yet been asked
+whether to proceed with it best-effort, given the Cap-Bus conflict above.
+
 ## Alternatives considered
 
 1. **Have the C5 slave firmware speak nl80211 itself (e.g. a kernel driver

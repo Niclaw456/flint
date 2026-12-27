@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  flint\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-27 16:09+0800\n"
+"POT-Creation-Date: 2026-12-27 18:18+0800\n"
 "PO-Revision-Date: 2026-12-15 14:49-0300\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: pt_BR\n"
@@ -1797,7 +1797,8 @@ msgstr ""
 "ESC     Voltar ao status\n"
 "\n"
 "# Controles — Monitor\n"
-"4       Trocar origem: adaptador USB / integrado (nexmon) / Escravo ESP32-C5\n"
+"4       Trocar origem: adaptador USB / integrado (nexmon) / Escravo "
+"ESP32-C5\n"
 "▲▼      Selecionar adaptador\n"
 "OK      Alternar monitor / gerenciado\n"
 "5       Detectar adaptadores novamente\n"
@@ -3891,6 +3892,9 @@ msgstr "Ligar/desligar, brilho, cor"
 msgid "Onboard (nexmon)"
 msgstr "Integrado (nexmon)"
 
+msgid "Onboard Wi-Fi cannot send"
+msgstr "O Wi-Fi integrado não pode enviar"
+
 msgid "Open"
 msgstr "Abrir"
 
@@ -5504,6 +5508,9 @@ msgstr "Varrendo..."
 msgid "Switch"
 msgstr "Trocar"
 
+msgid "Switch monitor source to"
+msgstr "Mude a fonte do monitor para"
+
 msgid "Sync"
 msgstr "Sincronizar"
 
@@ -5939,6 +5946,9 @@ msgstr "ADAPTADOR USB"
 msgid "USB Dongle"
 msgstr "Adaptador USB"
 
+msgid "USB Dongle or ESP32-C5 Slave:"
+msgstr "Dongle USB ou Escravo ESP32-C5:"
+
 msgid "USER + PASS REQUIRED"
 msgstr "USUÁRIO E SENHA OBRIGATÓRIOS"
 
@@ -6142,6 +6152,9 @@ msgstr "O que vai explorar hoje?"
 msgid "Whois"
 msgstr "Whois"
 
+msgid "Wi-Fi > Settings > Monitor"
+msgstr "Wi-Fi > Ajustes > Monitor"
+
 msgid "WiFi"
 msgstr "WiFi"
 
@@ -6258,6 +6271,9 @@ msgstr "verificando"
 
 msgid "dBm"
 msgstr "dBm"
+
+msgid "deauth frames on this chip."
+msgstr "quadros de deauth neste chip."
 
 msgid "deauth=-0, fake_auth=-1, arp_replay=-3, injection_test=-9"
 msgstr "deauth=-0, fake_auth=-1, arp_replay=-3, injection_test=-9"

@@ -56,7 +56,7 @@ def test_c5_connect_sends_sniff_1(monkeypatch):
     assert hal._c5 is link
 
 
-def test_c5_disconnect_sends_sniff_0_then_closes(monkeypatch):
+def test_c5_disconnect_sends_sniff_0_then_stop_then_closes(monkeypatch):
     link = _FakeLink()
     _patch_open(monkeypatch, link)
 
@@ -64,7 +64,11 @@ def test_c5_disconnect_sends_sniff_0_then_closes(monkeypatch):
     hal.c5_connect()
     hal.c5_disconnect()
 
-    assert link.commands[-1] == "SNIFF 0"
+    # STOP too (not just SNIFF 0): a continuous DEAUTH (c5_start_deauth)
+    # runs entirely on the slave's own chip, independent of this serial
+    # link, so closing the link alone would NOT stop one left running —
+    # see the comment in RealWifiHAL.c5_disconnect().
+    assert link.commands[-2:] == ["SNIFF 0", "STOP"]
     assert link.closed is True
     assert hal._c5 is None
 

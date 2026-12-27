@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flint VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-27 16:09+0800\n"
+"POT-Creation-Date: 2026-12-27 18:18+0800\n"
 "PO-Revision-Date: 2026-12-16 11:01-0300\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ko_KR\n"
@@ -3596,6 +3596,9 @@ msgstr "켜기/끄기, 밝기, 색상"
 msgid "Onboard (nexmon)"
 msgstr "온보드 (nexmon)"
 
+msgid "Onboard Wi-Fi cannot send"
+msgstr "온보드 Wi-Fi는 이 칩에서"
+
 msgid "Open"
 msgstr "열기"
 
@@ -5096,6 +5099,9 @@ msgstr "스윕 중..."
 msgid "Switch"
 msgstr "전환"
 
+msgid "Switch monitor source to"
+msgstr "모니터 소스를 다음으로 전환하세요"
+
 msgid "Sync"
 msgstr "동기화"
 
@@ -5502,6 +5508,9 @@ msgstr "USB 동글"
 msgid "USB Dongle"
 msgstr "USB 동글"
 
+msgid "USB Dongle or ESP32-C5 Slave:"
+msgstr "USB 동글 또는 ESP32-C5 슬레이브:"
+
 msgid "USER + PASS REQUIRED"
 msgstr "사용자 + 비밀번호 필요"
 
@@ -5686,6 +5695,9 @@ msgstr "오늘은 무엇을 깨 볼까요?"
 msgid "Whois"
 msgstr "Whois"
 
+msgid "Wi-Fi > Settings > Monitor"
+msgstr "Wi-Fi > 설정 > 모니터"
+
 msgid "WiFi"
 msgstr "WiFi"
 
@@ -5799,6 +5811,9 @@ msgstr "확인 중"
 
 msgid "dBm"
 msgstr "dBm"
+
+msgid "deauth frames on this chip."
+msgstr "deauth 프레임을 보낼 수 없습니다."
 
 msgid "deauth=-0, fake_auth=-1, arp_replay=-3, injection_test=-9"
 msgstr "deauth=-0, fake_auth=-1, arp_replay=-3, injection_test=-9"

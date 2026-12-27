@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flint VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-27 16:09+0800\n"
+"POT-Creation-Date: 2026-12-27 18:18+0800\n"
 "PO-Revision-Date: 2026-12-16 11:01-0300\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_Hans_CN\n"
@@ -3579,6 +3579,9 @@ msgstr "开关、亮度、颜色"
 msgid "Onboard (nexmon)"
 msgstr "板载（nexmon）"
 
+msgid "Onboard Wi-Fi cannot send"
+msgstr "板载 Wi-Fi 无法发送"
+
 msgid "Open"
 msgstr "打开"
 
@@ -5074,6 +5077,9 @@ msgstr "扫频中…"
 msgid "Switch"
 msgstr "切换"
 
+msgid "Switch monitor source to"
+msgstr "请将监听来源切换为"
+
 msgid "Sync"
 msgstr "同步"
 
@@ -5480,6 +5486,9 @@ msgstr "USB 网卡"
 msgid "USB Dongle"
 msgstr "USB 网卡"
 
+msgid "USB Dongle or ESP32-C5 Slave:"
+msgstr "USB 网卡或 ESP32-C5 从机:"
+
 msgid "USER + PASS REQUIRED"
 msgstr "需要用户名 + 密码"
 
@@ -5664,6 +5673,9 @@ msgstr "今天要搞定什么？"
 msgid "Whois"
 msgstr "Whois"
 
+msgid "Wi-Fi > Settings > Monitor"
+msgstr "Wi-Fi > 设置 > 监听"
+
 msgid "WiFi"
 msgstr "WiFi"
 
@@ -5777,6 +5789,9 @@ msgstr "检查中"
 
 msgid "dBm"
 msgstr "dBm"
+
+msgid "deauth frames on this chip."
+msgstr "此芯片上的 deauth 帧。"
 
 msgid "deauth=-0, fake_auth=-1, arp_replay=-3, injection_test=-9"
 msgstr "deauth=-0，fake_auth=-1，arp_replay=-3，injection_test=-9"

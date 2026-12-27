@@ -6,16 +6,22 @@ from typing import Any, Callable
 
 from flint.core.dependency import Dependency
 from flint.core.nav_mixin import NavigationMixin
+from flint.core.prefs import PrefsStore
 from flint.core.tool import flint_tool
 from flint.display.config import ScaledDraw, _default_font
 from flint.display.theme import ERROR, SUCCESS, INFO
-from flint.ui.monitor_unavailable import MonitorGate
+from flint.ui.monitor_source_gate import MonitorSourceGate
 from flint.ui.theme import Theme
 from pixie.screens.param_screen import ParamScreen, ParamDef
 from flint.ui.key_hints import render_key_hints
 from pixie.screens.warning_screen import WarningScreen
 from pixie.layout import text_row_height
-from tools.wifi._iface import enter_monitor_mode, exit_monitor_mode, resolve_monitor_iface
+from tools.wifi._iface import (
+    enter_monitor_mode,
+    exit_monitor_mode,
+    monitor_source_ready,
+    resolve_monitor_iface,
+)
 
 # Custom flat header (title text at y=3, no gradient chrome); height derived
 # from font metrics instead of a hand-picked literal (ADR-0020). Theme(), not
@@ -41,7 +47,7 @@ class WifiDeauth(NavigationMixin):
     ]
 
     def __init__(self) -> None:
-        self._gate = MonitorGate()
+        self._gate = MonitorSourceGate()
         self._running = False
         self._packets = 0
         self._error: str | None = None
@@ -49,10 +55,18 @@ class WifiDeauth(NavigationMixin):
         self._ctx: Any = None
         self._warning = WarningScreen()
         self._mon_iface: str | None = None
+        # "onboard" (nexmon) can't send attack frames at all on this chip —
+        # see MonitorSourceGate's own docstring for why — so unlike every
+        # other MonitorSourceGate user, this tool treats that one source as
+        # unsupported itself rather than letting the gate call it "ready".
+        # Cached once per CONFIG entry (not re-read every render frame —
+        # PrefsStore.load() hits disk) by _enter_config()/init() below.
+        self._source: str = "dongle"
 
     def init(self, ctx: Any) -> None:
         self._gate.check(ctx)
         self._ctx = ctx
+        self._source = PrefsStore.load().monitor_source
         self._warning = WarningScreen()
         self._nav_init("CONFIG")
         self._running = False
@@ -76,7 +90,10 @@ class WifiDeauth(NavigationMixin):
         if self._running:
             emit({"type": "line", "text": "deauth attack is already running"})
             return
-        if ctx.hal.wifi_monitor_iface() is None:
+        if PrefsStore.load().monitor_source == "onboard":
+            emit({"type": "line", "text": "onboard Wi-Fi can't send attack frames — switch monitor source to USB Dongle or ESP32-C5 Slave"})
+            return
+        if not monitor_source_ready(ctx):
             emit({"type": "line", "text": "monitor mode not available"})
             return
 
@@ -115,6 +132,9 @@ class WifiDeauth(NavigationMixin):
             return
         _t = theme or Theme()
         c.rectangle([0, 0, img.width, img.height], fill=_t.bg)
+        if self._source == "onboard":
+            self._render_onboard_unsupported(c, img, _t)
+            return
         if not self._warning.acknowledged:
             self._warning.render(c, img, _t)
             return
@@ -126,6 +146,8 @@ class WifiDeauth(NavigationMixin):
     def on_key(self, ctx: Any, key: str) -> str | None:
         if self._gate.blocked:
             return self._gate.on_key(ctx, key)
+        if self._source == "onboard":
+            return "BACK" if key == "BACK" else None
         if not self._warning.acknowledged:
             result = self._warning.on_key(key)
             if result == "BACK":
@@ -237,6 +259,17 @@ class WifiDeauth(NavigationMixin):
         if self._param_screen is None:
             self._running = False
             return
+        if self._source == "onboard":
+            # Belt-and-suspenders: the CONFIG/STATUS screens already refuse
+            # to let this tool run at all while onboard is selected (see
+            # render()/on_key() above), so reaching here would mean the
+            # user somehow started the worker anyway (or switched source in
+            # Settings mid-run, in another screen, without this one
+            # noticing). Fail loudly rather than attempt a nexmon swap that
+            # would "succeed" and then send nothing.
+            self._error = "onboard Wi-Fi can't send attack frames — switch monitor source to USB Dongle or ESP32-C5 Slave"
+            self._running = False
+            return
         iface = str(self._param_screen.values.get("iface", "wlan0mon"))
         try:
             self._mon_iface = enter_monitor_mode(self._ctx, iface)
@@ -245,6 +278,12 @@ class WifiDeauth(NavigationMixin):
             self._running = False
             return
 
+        if self._mon_iface == "c5":
+            self._c5_attack_worker()
+        else:
+            self._dongle_attack_worker()
+
+    def _dongle_attack_worker(self) -> None:
         argv = self._build_argv()
         if not argv:
             self._running = False
@@ -261,6 +300,51 @@ class WifiDeauth(NavigationMixin):
             self._running = False
             self._stop_monitor_mode(self._ctx)
 
+    def _c5_attack_worker(self) -> None:
+        """Same attack, run by the ESP32-C5 slave's own firmware instead of
+        aireplay-ng — see wifi_c5_start_deauth() in flint/hal/base.py. The
+        slave does the actual sending; this thread just starts it, polls
+        its running-total heartbeat into self._packets for the STATUS
+        screen, and stops it again when the user does (or the requested
+        finite count, if any, is reached)."""
+        if self._param_screen is None:
+            self._running = False
+            self._stop_monitor_mode(self._ctx)
+            return
+        v = self._param_screen.values
+        bssid = str(v.get("bssid", "")).strip() or "FF:FF:FF:FF:FF:FF"
+        client = str(v.get("client", "")).strip() or "FF:FF:FF:FF:FF:FF"
+        try:
+            count_limit = int(v.get("count", 0) or 0)
+        except (TypeError, ValueError):
+            count_limit = 0
+
+        try:
+            self._ctx.hal.wifi_c5_start_deauth(bssid, client)
+        except Exception as e:
+            self._error = str(e)
+            self._running = False
+            self._stop_monitor_mode(self._ctx)
+            return
+
+        try:
+            while self._running:
+                count = self._ctx.hal.wifi_c5_deauth_count()
+                if count is not None:
+                    self._packets = count
+                    if count_limit > 0 and count >= count_limit:
+                        break
+                time.sleep(0.3)
+        except Exception as e:
+            self._error = str(e)
+        finally:
+            try:
+                self._ctx.hal.wifi_c5_stop_deauth()
+            except Exception:
+                pass  # best-effort — _stop_monitor_mode below also sends STOP
+            self._running = False
+            self._stop_monitor_mode(self._ctx)
+
     # ------------------------------------------------------------------
     # Rendering
     # ------------------------------------------------------------------
@@ -269,6 +353,28 @@ class WifiDeauth(NavigationMixin):
         font = _default_font(_t.font_size_xs)
         c.rectangle([0, 0, img.width, _HEADER_H], fill=_t.status_bg)
         c.text((4, 3), title, fill=_t.accent, font=font)
+
+    def _render_onboard_unsupported(self, c: ScaledDraw, img, _t: Theme) -> None:
+        self._render_header(c, img, tr('DEAUTH'), _t)
+        font_sm = _default_font(_t.font_size_xs)
+        warning_lines = [
+            tr('Onboard Wi-Fi cannot send'),
+            tr('deauth frames on this chip.'),
+        ]
+        guidance_lines = [
+            tr('Switch monitor source to'),
+            tr('USB Dongle or ESP32-C5 Slave:'),
+            tr('Wi-Fi > Settings > Monitor'),
+        ]
+        y = _HEADER_H + 10
+        for line in warning_lines:
+            c.text((4, y), line, fill=ERROR, font=font_sm)
+            y += 13
+        y += 6
+        for line in guidance_lines:
+            c.text((4, y), line, fill=_t.fg, font=font_sm)
+            y += 13
+        render_key_hints(c, img, [("ESC", tr('Back'))], text_color=_t.muted)
 
     def _render_config(self, c: ScaledDraw, img, _t: Theme) -> None:
         self._render_header(c, img, tr('DEAUTH'), _t)

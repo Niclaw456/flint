@@ -346,6 +346,35 @@ class FlintHAL(ABC):
         """
         ...
 
+    @abstractmethod
+    def wifi_c5_start_deauth(self, bssid: str, client: str) -> None:
+        """Start a continuous deauth flood against bssid/client (client may
+        be "FF:FF:FF:FF:FF:FF" for "every client" — same broadcast-MAC
+        convention wifi_deauth.py's own params already use for the dongle
+        path). Runs in the slave's firmware itself, not this process — call
+        wifi_c5_stop_deauth() to end it, or wifi_c5_disconnect() to tear
+        down the whole link (which also ends it).
+
+        Raises FlintHWUnavailableError if the slave rejects the command
+        (e.g. the current channel is a DFS channel — see wifi_c5_set_channel
+        docs/c5-slave-protocol.md's DFS note) or one is already running.
+        """
+        ...
+
+    @abstractmethod
+    def wifi_c5_deauth_count(self) -> "int | None":
+        """Latest running total of deauth frame-pairs sent by the continuous
+        flood started with wifi_c5_start_deauth(), or None if it hasn't
+        reported one yet (normal for the first second or so after starting —
+        the slave heartbeats about once a second, not instantly)."""
+        ...
+
+    @abstractmethod
+    def wifi_c5_stop_deauth(self) -> None:
+        """Stop a continuous deauth flood started with
+        wifi_c5_start_deauth(). Safe to call even if none is running."""
+        ...
+
     # Bluetooth
     @abstractmethod
     def bt_scan(self) -> list[dict]: ...

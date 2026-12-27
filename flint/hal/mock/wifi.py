@@ -38,6 +38,8 @@ class MockWifiHAL(WifiPort):
         # doesn't — so the mock always reports one as plugged in and ready.
         self._c5_connected: bool = False
         self._c5_channel: int = 1
+        self._c5_deauth_running: bool = False
+        self._c5_deauth_started_at: float = 0.0
 
     def scan(self) -> list[dict]:
         time.sleep(0.1)
@@ -288,8 +290,33 @@ class MockWifiHAL(WifiPort):
 
     def c5_disconnect(self) -> None:
         self._c5_connected = False
+        self._c5_deauth_running = False
 
     def c5_set_channel(self, channel: int) -> None:
         if not self._c5_connected:
             raise FlintHWUnavailableError("C5 slave not connected — connect it before setting a channel")
         self._c5_channel = channel
+
+    def c5_start_deauth(self, bssid: str, client: str) -> None:
+        if not self._c5_connected:
+            raise FlintHWUnavailableError("C5 slave not connected — connect it before starting a deauth")
+        if self._c5_deauth_running:
+            raise FlintHWUnavailableError("a continuous DEAUTH is already running — stop it first")
+        self._c5_deauth_running = True
+        self._c5_deauth_started_at = time.monotonic()
+
+    def c5_deauth_count(self) -> "int | None":
+        if not self._c5_deauth_running:
+            return None
+        # Mirrors the real firmware's own pacing (one frame-pair roughly
+        # every 5ms — see the loop()/g_deauth_sent comment in c5-slave/src/
+        # main.cpp) and its once-a-second heartbeat granularity, so a tool
+        # polling this in the mock sees a count that climbs the same way a
+        # real one would, not just a static placeholder number.
+        elapsed = time.monotonic() - self._c5_deauth_started_at
+        if elapsed < 1.0:
+            return None  # first heartbeat hasn't "arrived" yet
+        return int(elapsed * 200)
+
+    def c5_stop_deauth(self) -> None:
+        self._c5_deauth_running = False

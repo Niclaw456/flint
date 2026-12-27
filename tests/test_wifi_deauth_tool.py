@@ -335,3 +335,118 @@ def test_cli_run_reports_packet_progress(tool, ctx, monkeypatch):
     assert any("packets: 3" in line for line in lines)
     result = next(e for e in events if e["type"] == "result")
     assert result["data"]["packets"] == 3
+
+
+# ---------------------------------------------------------------------------
+# Monitor source: uses MonitorSourceGate (dongle + c5), but "onboard"
+# (nexmon) still can't send attack frames on this chip — see
+# WifiDeauth._source_unsupported in tools/wifi/wifi_deauth.py and
+# MonitorSourceGate's own docstring.
+# ---------------------------------------------------------------------------
+
+def _set_monitor_source(tmp_path, monkeypatch, source: str) -> None:
+    from flint.core.prefs import Prefs, PrefsStore
+    monkeypatch.setattr(PrefsStore, "_path", lambda: tmp_path / "prefs.json")
+    PrefsStore.save(Prefs(monitor_source=source))
+
+
+def test_uses_monitor_source_gate_not_plain_monitor_gate(tool):
+    from flint.ui.monitor_source_gate import MonitorSourceGate
+    assert isinstance(tool._gate, MonitorSourceGate)
+
+
+def test_onboard_source_shows_unsupported_screen_before_warning(tool, ctx, tmp_path, monkeypatch):
+    _set_monitor_source(tmp_path, monkeypatch, "onboard")
+    tool.init(ctx)
+    assert tool._source == "onboard"
+    # The gate itself reports onboard/nexmon as "ready" (firmware is active
+    # in the mock) — it's this tool's own extra check that blocks it, not
+    # MonitorSourceGate.
+    assert not tool._gate.blocked
+    _render(tool)  # must not raise
+    assert tool.on_key(ctx, "OK") is None  # OK does nothing on this screen
+    assert not tool._warning.acknowledged  # never got a chance to advance
+    assert tool.on_key(ctx, "BACK") == "BACK"
+    tool.deinit(ctx)
+
+
+def test_onboard_source_worker_refuses_to_run(tool, ctx, tmp_path, monkeypatch):
+    """Belt-and-suspenders: even if the worker were started directly, it
+    refuses rather than attempting a nexmon swap that would "succeed" and
+    then silently send nothing."""
+    _set_monitor_source(tmp_path, monkeypatch, "onboard")
+    tool.init(ctx)
+    tool._ctx = ctx
+    tool._enter_config(ctx)
+    tool._running = True
+    tool._attack_worker()
+    assert not tool._running
+    assert tool._error is not None and "onboard" in tool._error.lower()
+    tool.deinit(ctx)
+
+
+def test_cli_run_refuses_onboard_source(tool, ctx, tmp_path, monkeypatch):
+    _set_monitor_source(tmp_path, monkeypatch, "onboard")
+    events = []
+    tool.cli_run(ctx, {}, events.append, lambda: False)
+    assert any("onboard" in e["text"].lower() for e in events if e["type"] == "line")
+    assert not tool._running
+
+
+def test_c5_source_start_count_stop(tool, ctx, tmp_path, monkeypatch):
+    """The c5 path calls the slave's own continuous-deauth HAL methods
+    instead of spawning aireplay-ng — see wifi_c5_start_deauth() /
+    wifi_c5_deauth_count() / wifi_c5_stop_deauth() in flint/hal/base.py."""
+    _set_monitor_source(tmp_path, monkeypatch, "c5")
+    monkeypatch.setattr("tools.wifi.wifi_deauth.time.sleep", lambda s: None)
+
+    tool.init(ctx)
+    tool.on_key(ctx, "OK")  # dismiss warning -> CONFIG
+    tool._param_screen.values["bssid"] = "AA:BB:CC:DD:EE:FF"
+    tool._param_screen.values["client"] = ""
+    tool._param_screen.values["count"] = 5
+    tool._ctx = ctx
+    tool._running = True
+
+    with unittest.mock.patch.object(ctx.hal, "wifi_c5_start_deauth") as start_mock, \
+         unittest.mock.patch.object(ctx.hal, "wifi_c5_deauth_count", side_effect=[None, 2, 5]), \
+         unittest.mock.patch.object(ctx.hal, "wifi_c5_stop_deauth") as stop_mock:
+        tool._attack_worker()
+
+    start_mock.assert_called_once_with("AA:BB:CC:DD:EE:FF", "FF:FF:FF:FF:FF:FF")
+    assert tool._packets == 5
+    stop_mock.assert_called()
+    assert not tool._running
+    tool.deinit(ctx)
+
+
+def test_c5_source_stops_on_running_false_without_reaching_count_limit(tool, ctx, tmp_path, monkeypatch):
+    """count=0 (continuous) never breaks on its own — only self._running
+    going False (the user pressing OK on STATUS) ends the loop."""
+    _set_monitor_source(tmp_path, monkeypatch, "c5")
+    monkeypatch.setattr("tools.wifi.wifi_deauth.time.sleep", lambda s: None)
+
+    tool.init(ctx)
+    tool.on_key(ctx, "OK")
+    tool._param_screen.values["bssid"] = "AA:BB:CC:DD:EE:FF"
+    tool._param_screen.values["client"] = ""
+    tool._param_screen.values["count"] = 0
+    tool._ctx = ctx
+    tool._running = True
+
+    call_count = {"n": 0}
+
+    def fake_count():
+        call_count["n"] += 1
+        if call_count["n"] >= 3:
+            tool._running = False
+        return call_count["n"]
+
+    with unittest.mock.patch.object(ctx.hal, "wifi_c5_start_deauth"), \
+         unittest.mock.patch.object(ctx.hal, "wifi_c5_deauth_count", side_effect=fake_count), \
+         unittest.mock.patch.object(ctx.hal, "wifi_c5_stop_deauth") as stop_mock:
+        tool._attack_worker()
+
+    assert call_count["n"] == 3
+    stop_mock.assert_called()
+    tool.deinit(ctx)
