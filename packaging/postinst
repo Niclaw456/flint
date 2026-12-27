@@ -67,10 +67,17 @@ python3 -m venv --system-site-packages "$VENV"
 
 # Install flint itself. --no-deps because every runtime dep is already present
 # via --system-site-packages, so pip never reaches out to the network or
-# compiles anything — this step is fast and offline.
+# compiles anything — this step is fast and offline. --force-reinstall is
+# required: the venv from a previous install already has a "flint" package
+# installed, and when its version number is unchanged (common during rapid
+# iteration, before a release bump), pip's default behavior is to see the
+# requirement as already satisfied and skip reinstalling it entirely — even
+# though /opt/flint's source files were just freshly overwritten by dpkg.
+# Without this flag, upgrading the .deb silently keeps running the PREVIOUS
+# install's code whenever the version string didn't change.
 STEP=1
 _progress_begin "$STEP" "$TOTAL" "flint"
-"$VENV/bin/pip" install --quiet --no-deps "$INSTALL_DIR" \
+"$VENV/bin/pip" install --quiet --no-deps --force-reinstall "$INSTALL_DIR" \
   >> "$INSTALL_LOG" 2>&1 || _die "Failed to install flint"
 _progress_ok
 
