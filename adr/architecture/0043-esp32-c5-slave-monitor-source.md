@@ -197,6 +197,76 @@ on-screen toggle) still only understand a 2-way dongle/onboard choice.
 6. **Channel-change failures during a sweep surface as a generic "Channel
    hop: <message>" tool error**, same as onboard — no C5-specific guidance
    is given to the user (e.g. "slave not responding" vs. "bad channel").
+7. **No country-code / regulatory-domain enforcement** (added with the 5GHz
+   amendment below) beyond refusing to transmit on DFS channels — the user
+   is responsible for complying with what's legal in their own country.
+8. **5GHz band-switching and channel-set behavior is unverified on real
+   hardware** (added with the 5GHz amendment below) — it matches Espressif's
+   documented API and examples, but this chip's actual behavior when asked
+   to switch bands mid-sweep, or to transmit near a DFS boundary, has not
+   been observed.
+
+## Amendment: 5GHz support
+
+The ESP32-C5 is a dual-band (2.4GHz + 5GHz) radio. The original version of
+this ADR only used its 2.4GHz side, matching the existing dongle/onboard
+paths. This amendment adds 5GHz.
+
+**Band switching.** The chip cannot use both bands at once — only one at a
+time (`esp_wifi_set_band_mode()`, confirmed in Espressif's own ESP32-C5
+documentation and workshop materials). Rather than add a separate "switch
+band" command to the serial protocol, the firmware's `CH <n>` command now
+infers the band from the channel number itself (1–13 → 2.4GHz, a real 5GHz
+channel number → 5GHz) and calls `esp_wifi_set_band_mode()` first whenever
+the requested channel is in a different band than the one it's currently on
+— so driving it from Flint (or by hand) needs no new concept, just a wider
+range of numbers to `CH`.
+
+**DFS channels (52–144).** Real Wi-Fi gear must run a radar-avoidance check
+("CAC") before transmitting on these, and keep listening for radar
+afterward — a legal requirement in most countries, since this spectrum is
+shared with weather and military radar. The ESP32-C5 does not implement
+this (Espressif's docs: "supports only passive radar detection" / "cannot
+operate as a DFS SoftAP"). Rather than silently transmit somewhere this
+chip can't do so safely, the firmware **refuses `DEAUTH` and `TX` while
+tuned to a DFS channel** (checked against a fixed table, not computed), but
+places no such restriction on `CH` or `SNIFF` — plain passive listening
+isn't what DFS rules restrict, so a c5 beacon/probe/EAPOL sweep can still
+visit DFS channels, it just can't transmit there. This means the default
+channel sweep (`tools/wifi/_iface.py`'s `_C5_CHANNELS`) now includes all
+three channel groups — 2.4GHz, 5GHz non-DFS, 5GHz DFS — making a full sweep
+cycle roughly 3x longer (38 channels vs. 13) but able to discover APs on any
+real channel, not just 2.4GHz ones.
+
+**Channel reporting fixed for both bands, not just 5GHz.** While
+implementing this, a related gap surfaced: 5GHz beacons carry no DS
+Parameter Set IE (that's a 2.4GHz-only convention), so `_beacon_handler`'s
+existing channel-detection (RadioTap, falling back to that IE) would have
+reported channel 0 ("unknown") for every 5GHz beacon — and
+`_eapol_handler`'s RadioTap-only detection never worked for c5 at all
+(c5 frames deliberately don't set RadioTap's Channel field — see
+`_c5_build_packet`'s docstring). Rather than extend the dissection-based
+detection further (which would reintroduce the RadioTap-Channel-is-really-
+a-frequency ambiguity documented in the original "Decision" section above —
+confirmed again here by scapy itself: constructing a test packet now prints
+`DeprecationWarning: Channel has been deprecated in favor of
+ChannelFrequency since 2.4.3`), c5 beacon and EAPOL capture now use a
+simpler, strictly more reliable source: the channel the C5 slave itself
+reports it was tuned to when it heard the frame (`PKT <channel> ...`, the
+slave's own ground truth, no guessing). `RealWifiHAL._c5_corrected_channel()`
+wraps `on_beacon`/`on_frame` to overwrite the `"channel"` field with this
+value right before it reaches the caller. This is a pure improvement for
+the 2.4GHz case too (ground truth beats IE-parsing), not just a 5GHz
+addition.
+
+**Not done:** no country-code / regulatory-domain enforcement beyond the
+DFS-transmit refusal above — this firmware doesn't know what channels or
+power levels are legal in the user's actual country, and `esp_wifi_set_
+country()` (the real ESP-IDF mechanism for that) isn't wired up. Still no
+real ESP32-C5 hardware to verify any of this against; the exact disambiguation
+mechanics of a single `esp_wifi_set_channel()` call across both bands, and
+whether `esp_wifi_80211_tx()` behaves identically on 5GHz, are taken from
+Espressif's documentation and examples but not confirmed on real silicon.
 
 ## Alternatives considered
 
@@ -230,5 +300,32 @@ Checked, without real hardware:
   `_c5_link.py` module.
 - Brace/paren-balance-checked the companion firmware's `main.cpp` (no C++
   compiler available in this environment); not compiled or flashed.
+
+For the 5GHz amendment, additionally:
+
+- Confirmed via Espressif's own ESP-IDF v5.5.6/v6.x ESP32-C5 Wi-Fi driver
+  docs and workshop materials that: the chip cannot do simultaneous
+  dual-band operation; `esp_wifi_set_band_mode()` takes `WIFI_BAND_MODE_
+  2G_ONLY` / `WIFI_BAND_MODE_5G_ONLY` / `WIFI_BAND_MODE_AUTO`; 5GHz channel
+  numbers (36, 40, 44, ... 165) are passed to `esp_wifi_set_channel()` the
+  same plain way as 2.4GHz ones (a workshop example notes a connected
+  station's "reported channel should drop below 36" when it falls back to
+  2.4GHz — confirming 5GHz channel numbers are always ≥36, not re-encoded);
+  and DFS channels (52–144) require radar avoidance this chip doesn't
+  implement.
+- Added `tests/test_hal_real_wifi_c5_band.py`: verifies the sweep channel
+  table's three groups don't overlap and concatenate in the expected order,
+  that a 5GHz-style beacon frame (built with scapy, no DS Parameter Set IE)
+  drives `sniff_beacons("c5", ...)` and `beacon_capture_session("c5", ...)`
+  to report the slave's ground-truth channel rather than 0, and that
+  `c5_set_channel()` sends the right `CH <n>` command for a 2.4GHz, a
+  non-DFS 5GHz, and a DFS 5GHz channel alike. Run and passing
+  (`FLINT_MOCK_HAL=1 pytest tests/test_hal_real_wifi_c5_band.py`).
+- Did **not** verify: that Arduino-ESP32's bundled ESP-IDF version for the
+  C5 actually exposes `esp_wifi_set_band_mode()`/`wifi_band_mode_t` (no
+  compiler available to check this); the real behavior of `esp_wifi_80211_
+  tx()` on 5GHz channels specifically (Espressif's docs describe its frame-
+  type/precondition rules without calling out 5GHz behavior one way or the
+  other).
 
 No on-device run, `make lint`, or `make test` has been performed.

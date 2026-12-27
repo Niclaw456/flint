@@ -633,7 +633,8 @@ class RealWifiHAL(WifiPort):
         timeout: float | None = None,
     ) -> None:
         if interface == "c5":
-            self._c5_sniff_loop(self._beacon_handler(on_beacon, stop_flag), stop_flag, timeout=timeout)
+            handle = self._beacon_handler(self._c5_corrected_channel(on_beacon), stop_flag)
+            self._c5_sniff_loop(handle, stop_flag, timeout=timeout)
             return
 
         try:
@@ -725,7 +726,7 @@ class RealWifiHAL(WifiPort):
         stop_flag: Callable[[], bool],
     ) -> Iterator[Callable[[float | None], None]]:
         if interface == "c5":
-            handle = self._beacon_handler(on_beacon, stop_flag)
+            handle = self._beacon_handler(self._c5_corrected_channel(on_beacon), stop_flag)
 
             def _c5_capture_window(timeout: float | None) -> None:
                 self._c5_sniff_loop(handle, stop_flag, timeout=timeout)
@@ -767,7 +768,8 @@ class RealWifiHAL(WifiPort):
             # No kernel-level EAPOL BPF filter available over the serial
             # link — the handler below already checks haslayer(EAPOL), so
             # this only costs a little extra dissection, not correctness.
-            self._c5_sniff_loop(self._eapol_handler(on_frame, stop_flag), stop_flag)
+            handle = self._eapol_handler(self._c5_corrected_channel(on_frame), stop_flag)
+            self._c5_sniff_loop(handle, stop_flag)
             return
 
         try:
@@ -1033,6 +1035,24 @@ class RealWifiHAL(WifiPort):
         if not reply.startswith("OK"):
             raise FlintHWUnavailableError(f"C5 slave TX failed: {reply}")
 
+    def _c5_corrected_channel(self, on_dict: Callable[[dict], None]) -> Callable[[dict], None]:
+        """Wrap an on_beacon/on_frame callback so the "channel" field it
+        receives is always overwritten with the slave's own ground-truth
+        channel (see _c5_sniff_loop) rather than whatever the shared
+        scapy-dissection handlers derived from the (synthetic) packet
+        itself. Use this for every c5 beacon/EAPOL capture path — it's
+        strictly more reliable than RadioTap/IE-based detection, and is the
+        only source of a correct channel at all for 5GHz beacons (which
+        carry no DS Parameter Set IE for the 2.4GHz-only fallback to use)."""
+
+        def _wrapped(d: dict) -> None:
+            known = getattr(self, "_c5_last_pkt_channel", 0)
+            if known:
+                d["channel"] = known
+            on_dict(d)
+
+        return _wrapped
+
     def _c5_sniff_loop(
         self,
         handle: Callable[[object], None],
@@ -1063,6 +1083,15 @@ class RealWifiHAL(WifiPort):
             built = _c5_build_packet(pkt["channel"], pkt["rssi"], pkt["data"])
             if built is None:
                 continue
+            # The slave's own PKT line already says exactly which channel it
+            # was tuned to when it heard this frame — ground truth, with no
+            # guessing involved. Stash it so a wrapped on_beacon/on_frame
+            # callback (see _c5_corrected_channel() below) can use it instead
+            # of whatever channel value the shared scapy-dissection handlers
+            # work out (or fail to, for 5GHz — see _c5_build_packet's
+            # docstring for why RadioTap/IE-based detection is unreliable
+            # there).
+            self._c5_last_pkt_channel = pkt["channel"]
             try:
                 handle(built)
             except Exception:
@@ -1086,15 +1115,19 @@ def _c5_build_packet(channel: int, rssi: int, raw: bytes) -> "object | None":
     own PKT line (the `channel` argument). _beacon_handler reads channel
     two ways: RadioTap first, falling back to the beacon's own DS Parameter
     Set IE only if RadioTap didn't have it. A beacon genuinely captured
-    over the air already carries that IE with the right *channel number*;
-    but RadioTap's Channel field is a *frequency* in at least some scapy
-    versions, and populating it would win over the correct IE and report
-    frequency where a channel number is expected everywhere else in Flint
-    (e.g. matched against the 1-13 sweep list). Leaving it unset means
-    beacons fall through to the IE, same as the onboard/nexmon path
-    already relies on (nexmon never has RadioTap either — see ADR-0033).
-    sniff_eapol's data frames carry no such IE, so c5 EAPOL captures will
-    report channel 0 (unknown) rather than risk the same ambiguity."""
+    over the air already carries that IE with the right *channel number*
+    on 2.4GHz; but RadioTap's Channel field is a *frequency* in at least
+    some scapy versions, and populating it would win over the correct IE
+    and report frequency where a channel number is expected everywhere else
+    in Flint (e.g. matched against the sweep list in tools/wifi/_iface.py).
+    Leaving it unset means 2.4GHz beacons fall through to the IE, same as
+    the onboard/nexmon path already relies on (nexmon never has RadioTap
+    either — see ADR-0033). A 5GHz beacon carries no such IE at all, and
+    sniff_eapol's data frames never carry one either way — for both of
+    those, _c5_corrected_channel() overwrites the "channel" field
+    afterwards using the slave's own ground-truth value instead, so the
+    RadioTap ambiguity this function avoids never actually causes a wrong
+    or missing channel to reach a caller."""
     try:
         from scapy.layers.dot11 import Dot11, RadioTap
     except ImportError:

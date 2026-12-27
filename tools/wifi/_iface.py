@@ -43,7 +43,18 @@ _POST_CAPTURE_SETTLE_S = 3.0
 # ESP32-C5 slave: every 2.4GHz channel, the slave itself has no wedge risk
 # (it's a plain serial link, not the onboard SDIO chip — see ADR-0040 above),
 # so there's no need to limit this to 3 fixed channels like onboard does.
-_C5_CHANNELS = tuple(range(1, 14))
+#
+# The C5 is a dual-band (2.4GHz + 5GHz) radio (ADR-0043's 5GHz amendment), so
+# the sweep also visits the real 5GHz channel numbers — not every integer up
+# to 165, just the ones Wi-Fi actually uses. This includes the 5GHz "DFS"
+# channels (52-144): the firmware will happily let this HAL *listen* there
+# (which is all a beacon/probe/eapol sweep ever does — passive listening
+# isn't what DFS rules restrict), it only refuses to *transmit* on one — see
+# the C5 slave's own docs/c5-slave-protocol.md for why.
+_C5_2G_CHANNELS = tuple(range(1, 14))
+_C5_5G_NON_DFS_CHANNELS = (36, 40, 44, 48, 149, 153, 157, 161, 165)
+_C5_5G_DFS_CHANNELS = (52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144)
+_C5_CHANNELS = _C5_2G_CHANNELS + _C5_5G_NON_DFS_CHANNELS + _C5_5G_DFS_CHANNELS
 _C5_SNIFF_WINDOW_S = 1.0
 
 
