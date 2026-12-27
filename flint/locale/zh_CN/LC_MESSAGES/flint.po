@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flint VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-27 23:56+0800\n"
+"POT-Creation-Date: 2026-12-28 01:08+0800\n"
 "PO-Revision-Date: 2026-12-16 11:01-0300\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_Hans_CN\n"
@@ -2419,6 +2419,10 @@ msgid_plural "Found {n} APs"
 msgstr[0] "找到 {n} 个接入点"
 
 #, python-brace-format
+msgid "Found {n} devices..."
+msgstr "找到 {n} 个设备..."
+
+#, python-brace-format
 msgid "Found {n} networks..."
 msgstr "找到 {n} 个网络..."
 
@@ -3408,8 +3412,8 @@ msgstr "不递归"
 msgid "No alerts"
 msgstr "暂无告警"
 
-msgid "No beacons"
-msgstr "暂无信标"
+msgid "No beacons found."
+msgstr "未找到信标。"
 
 msgid "No cameras found yet"
 msgstr "暂未发现摄像头"
@@ -3456,8 +3460,8 @@ msgstr "此录制未匹配到已知协议。"
 msgid "No messages."
 msgstr "没有消息。"
 
-msgid "No networks found"
-msgstr "未找到网络"
+msgid "No multi-SSID clients."
+msgstr "无多 SSID 客户端。"
 
 msgid "No networks found."
 msgstr "未找到网络。"
@@ -3472,6 +3476,9 @@ msgid ""
 "No permission for the HID device. If BadKB was just installed or updated,"
 " reboot the device once so the new permissions apply."
 msgstr "没有 HID 设备权限。如果 BadKB 刚刚安装或更新，请重启设备一次以使新权限生效。"
+
+msgid "No probes found."
+msgstr "未找到探测请求。"
 
 msgid "No protocol matched"
 msgstr "未匹配到协议"
@@ -3570,9 +3577,6 @@ msgstr "OK 开始"
 
 msgid "OK tries all again."
 msgstr "OK 再次全部尝试。"
-
-msgid "OK: start capture"
-msgstr "OK：开始捕获"
 
 msgid "OK=restart"
 msgstr "OK=重新开始"
@@ -3995,6 +3999,9 @@ msgstr "靠近读卡器。"
 
 msgid "Press OK to download the community payload library."
 msgstr "按 OK 下载社区载荷库。"
+
+msgid "Press OK to scan."
+msgstr "按 OK 扫描。"
 
 msgid "Press OK to serve & catch shell"
 msgstr "按 OK 开始提供服务并捕获 shell"
@@ -4439,6 +4446,9 @@ msgstr "保存"
 msgid "SAVED"
 msgstr "已保存"
 
+msgid "SCAN"
+msgstr "扫描"
+
 msgid "SCANNED"
 msgstr "已扫描"
 
@@ -4656,14 +4666,8 @@ msgstr "扫描任意标签"
 msgid "Scan failed"
 msgstr "扫描失败"
 
-msgid "Scanning for networks..."
-msgstr "正在扫描网络…"
-
 msgid "Scanning for threats..."
 msgstr "正在扫描威胁…"
-
-msgid "Scanning probes..."
-msgstr "正在扫描探测请求…"
 
 msgid "Scanning..."
 msgstr "扫描中…"

@@ -74,6 +74,8 @@ def test_on_key_back_from_root_exits(tool, ctx):
 def test_on_key_ok_pushes_clients_view(tool, ctx):
     tool.init(ctx)
     tool._aps = {"AA:BB:CC:DD:EE:01": {"essid": "FlintLab", "channel": 6, "encryption": "WPA2", "power": -45}}
+    tool._scan.finish_early()
+    tool._freeze_networks()   # sweep done -> frozen list
     tool.on_key(ctx, "OK")
     assert tool.current_view == "clients"
     tool.deinit(ctx)
@@ -180,6 +182,8 @@ def test_start_hunt_on_ap_sets_target_and_pushes_hunt_view(tool, ctx, monkeypatc
     monkeypatch.setattr("tools.wifi.device_finder.time.sleep", lambda s: None)
     tool.init(ctx)
     tool._aps = {"AA:BB:CC:DD:EE:01": {"essid": "FlintLab", "channel": 6, "encryption": "WPA2", "power": -45}}
+    tool._scan.finish_early()
+    tool._freeze_networks()   # sweep done -> frozen list
     tool.on_key(ctx, "KEY2")
     assert tool.current_view == "hunt"
     assert tool._hunt_target == {"kind": "ap", "mac": "AA:BB:CC:DD:EE:01", "label": "FlintLab"}
@@ -464,3 +468,47 @@ def test_hunt_loop_reads_live_rssi_onboard(tool, ctx, monkeypatch):
     time.sleep(0.05)
     assert tool._last_rssi == -40  # hunt reads self._aps[...]["power"] same as dongle mode
     tool._stop_hunt()
+
+
+# ---------------------------------------------------------------------------
+# Two-phase scan UX (ScanPhase): networks sweep -> frozen list; Hunt stays live.
+# ---------------------------------------------------------------------------
+
+def test_networks_starts_in_scanning_phase(tool, ctx):
+    tool.init(ctx)
+    assert tool._scan.scanning
+    img = Image.new("RGB", (320, 170))
+    c = ScaledDraw(img)
+    tool.render(c, img)                      # scanning animation must not raise
+    tool.deinit(ctx)
+
+
+def test_ok_during_scan_freezes_networks(tool, ctx):
+    tool.init(ctx)
+    tool._aps = {"AA:BB:CC:DD:EE:01": {"essid": "N1", "channel": 1, "encryption": "WPA2", "power": -50}}
+    tool.on_key(ctx, "OK")                   # Skip -> freeze
+    assert tool._scan.results
+    assert len(tool._frozen_networks) == 1
+    tool.deinit(ctx)
+
+
+def test_tick_at_deadline_freezes_networks(tool, ctx):
+    tool.init(ctx)
+    tool._aps = {"AA:BB:CC:DD:EE:01": {"essid": "N1", "channel": 1, "encryption": "WPA2", "power": -50}}
+    tool._scan._deadline = 0.0
+    img = Image.new("RGB", (320, 170))
+    c = ScaledDraw(img)
+    tool.render(c, img)
+    assert tool._scan.results and len(tool._frozen_networks) == 1
+    tool.deinit(ctx)
+
+
+def test_rescan_clears_and_restarts(tool, ctx):
+    tool.init(ctx)
+    tool._aps = {"AA:BB:CC:DD:EE:01": {"essid": "N1", "channel": 1, "encryption": "WPA2", "power": -50}}
+    tool._scan.finish_early()
+    tool._freeze_networks()
+    assert tool._scan.results
+    tool.on_key(ctx, "KEY3")                 # Rescan
+    assert tool._scan.scanning and tool._frozen_networks == []
+    tool.deinit(ctx)

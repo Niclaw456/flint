@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flint VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-27 23:56+0800\n"
+"POT-Creation-Date: 2026-12-28 01:08+0800\n"
 "PO-Revision-Date: 2026-12-16 11:01-0300\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ko_KR\n"
@@ -2435,6 +2435,10 @@ msgid_plural "Found {n} APs"
 msgstr[0] "AP {n}개 발견"
 
 #, python-brace-format
+msgid "Found {n} devices..."
+msgstr "장치 {n}개 발견..."
+
+#, python-brace-format
 msgid "Found {n} networks..."
 msgstr "네트워크 {n}개 발견..."
 
@@ -3425,8 +3429,8 @@ msgstr "재귀 조회 안 함"
 msgid "No alerts"
 msgstr "경고 없음"
 
-msgid "No beacons"
-msgstr "비컨 없음"
+msgid "No beacons found."
+msgstr "비컨을 찾지 못했습니다."
 
 msgid "No cameras found yet"
 msgstr "아직 카메라를 찾지 못함"
@@ -3473,8 +3477,8 @@ msgstr "이 녹화와 일치하는 알려진 프로토콜이 없습니다."
 msgid "No messages."
 msgstr "메시지가 없습니다."
 
-msgid "No networks found"
-msgstr "네트워크를 찾지 못함"
+msgid "No multi-SSID clients."
+msgstr "다중 SSID 클라이언트 없음."
 
 msgid "No networks found."
 msgstr "네트워크를 찾지 못했습니다."
@@ -3489,6 +3493,9 @@ msgid ""
 "No permission for the HID device. If BadKB was just installed or updated,"
 " reboot the device once so the new permissions apply."
 msgstr "HID 장치 권한이 없습니다. BadKB를 막 설치하거나 업데이트했다면, 새 권한이 적용되도록 한 번 재부팅하세요."
+
+msgid "No probes found."
+msgstr "프로브를 찾지 못했습니다."
 
 msgid "No protocol matched"
 msgstr "일치하는 프로토콜 없음"
@@ -3587,9 +3594,6 @@ msgstr "OK로 시작"
 
 msgid "OK tries all again."
 msgstr "OK로 전체 재시도."
-
-msgid "OK: start capture"
-msgstr "OK: 캡처 시작"
 
 msgid "OK=restart"
 msgstr "OK=재시작"
@@ -4012,6 +4016,9 @@ msgstr "리더기에 가져다 대세요."
 
 msgid "Press OK to download the community payload library."
 msgstr "OK를 눌러 커뮤니티 페이로드 라이브러리를 다운로드하세요."
+
+msgid "Press OK to scan."
+msgstr "OK를 눌러 스캔하세요."
 
 msgid "Press OK to serve & catch shell"
 msgstr "OK를 눌러 서비스를 시작하고 셸을 캡처하세요"
@@ -4458,6 +4465,9 @@ msgstr "저장"
 msgid "SAVED"
 msgstr "저장됨"
 
+msgid "SCAN"
+msgstr "스캔"
+
 msgid "SCANNED"
 msgstr "스캔됨"
 
@@ -4675,14 +4685,8 @@ msgstr "아무 태그나 스캔"
 msgid "Scan failed"
 msgstr "스캔 실패"
 
-msgid "Scanning for networks..."
-msgstr "네트워크 스캔 중..."
-
 msgid "Scanning for threats..."
 msgstr "위협 스캔 중..."
-
-msgid "Scanning probes..."
-msgstr "프로브 스캔 중..."
 
 msgid "Scanning..."
 msgstr "스캔 중..."

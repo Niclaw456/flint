@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  flint\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-27 23:56+0800\n"
+"POT-Creation-Date: 2026-12-28 01:08+0800\n"
 "PO-Revision-Date: 2026-12-15 14:49-0300\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: pt_BR\n"
@@ -2615,6 +2615,10 @@ msgstr[1] "{n} APs encontrados"
 msgstr[2] "{n} APs encontrados"
 
 #, python-brace-format
+msgid "Found {n} devices..."
+msgstr "{n} dispositivos encontrados..."
+
+#, python-brace-format
 msgid "Found {n} networks..."
 msgstr "{n} redes encontradas..."
 
@@ -3705,8 +3709,8 @@ msgid "No alerts"
 msgstr "Sem alertas"
 
 # | msgid "No Colors"
-msgid "No beacons"
-msgstr "Nenhum beacon"
+msgid "No beacons found."
+msgstr "Nenhum beacon encontrado."
 
 msgid "No cameras found yet"
 msgstr "Nenhuma câmera encontrada ainda"
@@ -3754,8 +3758,8 @@ msgstr "Nenhum protocolo conhecido correspondeu a esta gravação."
 msgid "No messages."
 msgstr "Nenhuma mensagem."
 
-msgid "No networks found"
-msgstr "Nenhuma rede encontrada"
+msgid "No multi-SSID clients."
+msgstr "Nenhum cliente multi-SSID."
 
 msgid "No networks found."
 msgstr "Nenhuma rede encontrada."
@@ -3773,6 +3777,9 @@ msgstr ""
 "Sem permissão para o dispositivo HID. Se o BadKB acabou de ser instalado "
 "ou atualizado, reinicie o dispositivo uma vez para aplicar as novas "
 "permissões."
+
+msgid "No probes found."
+msgstr "Nenhum probe encontrado."
 
 msgid "No protocol matched"
 msgstr "Nenhum protocolo correspondeu"
@@ -3882,10 +3889,6 @@ msgstr "OK para iniciar"
 
 msgid "OK tries all again."
 msgstr "OK tenta todos de novo."
-
-# | msgid "PMKID Capture"
-msgid "OK: start capture"
-msgstr "OK: iniciar captura"
 
 # | msgid "Retry"
 # | msgid "Restart"
@@ -4327,6 +4330,9 @@ msgstr "Aproxime de um leitor."
 
 msgid "Press OK to download the community payload library."
 msgstr "Pressione OK para baixar a biblioteca comunitária de payloads."
+
+msgid "Press OK to scan."
+msgstr "Pressione OK para buscar."
 
 msgid "Press OK to serve & catch shell"
 msgstr "Pressione OK para disponibilizar o arquivo e receber o shell"
@@ -4806,6 +4812,9 @@ msgstr "SALVAR"
 msgid "SAVED"
 msgstr "SALVO"
 
+msgid "SCAN"
+msgstr "BUSCA"
+
 msgid "SCANNED"
 msgstr "BUSCAS"
 
@@ -5054,14 +5063,8 @@ msgstr "Ler qualquer tag"
 msgid "Scan failed"
 msgstr "Falha na busca"
 
-msgid "Scanning for networks..."
-msgstr "Buscando redes..."
-
 msgid "Scanning for threats..."
 msgstr "Buscando ameaças..."
-
-msgid "Scanning probes..."
-msgstr "Buscando probes..."
 
 msgid "Scanning..."
 msgstr "Buscando..."

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flint VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-27 23:56+0800\n"
+"POT-Creation-Date: 2026-12-28 01:08+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -2021,6 +2021,10 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, python-brace-format
+msgid "Found {n} devices..."
+msgstr ""
+
+#, python-brace-format
 msgid "Found {n} networks..."
 msgstr ""
 
@@ -2946,7 +2950,7 @@ msgstr ""
 msgid "No alerts"
 msgstr ""
 
-msgid "No beacons"
+msgid "No beacons found."
 msgstr ""
 
 msgid "No cameras found yet"
@@ -2994,7 +2998,7 @@ msgstr ""
 msgid "No messages."
 msgstr ""
 
-msgid "No networks found"
+msgid "No multi-SSID clients."
 msgstr ""
 
 msgid "No networks found."
@@ -3009,6 +3013,9 @@ msgstr ""
 msgid ""
 "No permission for the HID device. If BadKB was just installed or updated,"
 " reboot the device once so the new permissions apply."
+msgstr ""
+
+msgid "No probes found."
 msgstr ""
 
 msgid "No protocol matched"
@@ -3107,9 +3114,6 @@ msgid "OK to start"
 msgstr ""
 
 msgid "OK tries all again."
-msgstr ""
-
-msgid "OK: start capture"
 msgstr ""
 
 msgid "OK=restart"
@@ -3501,6 +3505,9 @@ msgid "Present to a reader."
 msgstr ""
 
 msgid "Press OK to download the community payload library."
+msgstr ""
+
+msgid "Press OK to scan."
 msgstr ""
 
 msgid "Press OK to serve & catch shell"
@@ -3919,6 +3926,9 @@ msgstr ""
 msgid "SAVED"
 msgstr ""
 
+msgid "SCAN"
+msgstr ""
+
 msgid "SCANNED"
 msgstr ""
 
@@ -4136,13 +4146,7 @@ msgstr ""
 msgid "Scan failed"
 msgstr ""
 
-msgid "Scanning for networks..."
-msgstr ""
-
 msgid "Scanning for threats..."
-msgstr ""
-
-msgid "Scanning probes..."
 msgstr ""
 
 msgid "Scanning..."

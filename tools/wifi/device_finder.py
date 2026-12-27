@@ -11,12 +11,13 @@ from flint.core.nav_mixin import NavigationMixin
 from flint.core.prefs import PrefsStore
 from flint.core.tool import flint_tool
 from flint.display.config import ScaledDraw, _default_font
-from flint.display.theme import SUCCESS, WARNING
+from flint.display.theme import SUCCESS
 from flint.ui.key_hints import ACTION_BAR_H, HINT_H, render_action_bar, render_key_hints
 from flint.ui.monitor_source_gate import MonitorSourceGate
 from flint.ui.primitives import HEADER_H, draw_alert, draw_tool_header
+from flint.ui.scan_phase import ScanPhase
 from flint.ui.theme import Theme
-from pixie.keys import KEY1, KEY2
+from pixie.keys import KEY1, KEY2, KEY3
 from pixie.screens.param_screen import ParamDef
 from pixie.widgets import LineChart, RadarPulse, ScrollableTable, SignalMeter
 from tools.wifi._airodump import parse_airodump_csv
@@ -106,6 +107,12 @@ class DeviceFinder(NavigationMixin):
         self._samples: deque[float] = deque(maxlen=_MAX_CHART_SAMPLES)
         self._last_rssi: "int | None" = None
         self._last_interval: float = _MAX_INTERVAL_S
+        # Two-phase UX for the networks view: sweep with a radar animation, then
+        # a frozen networks list. The worker keeps running the whole time (Hunt
+        # and the client list read its live data) — only the networks *display*
+        # freezes, which is what removes the per-frame table-rebuild lag.
+        self._scan = ScanPhase()
+        self._frozen_networks: list[tuple[str, dict]] = []
 
     def init(self, ctx: "FlintContext") -> None:
         self._gate.check(ctx)
@@ -128,6 +135,8 @@ class DeviceFinder(NavigationMixin):
         )
         ifaces = ctx.hal.sys_net_interfaces() or []
         self._iface = next((i for i in ifaces if i.startswith("wlan")), ifaces[0] if ifaces else "wlan0")
+        self._frozen_networks = []
+        self._scan.start()
         self._worker_thread = threading.Thread(target=self._worker, args=(self._iface,), daemon=True)
         self._worker_thread.start()
 
@@ -331,8 +340,25 @@ class DeviceFinder(NavigationMixin):
         with self._lock:
             return sorted(self._aps.items())
 
+    def _display_networks(self) -> list[tuple[str, dict]]:
+        """What the networks view shows and selects against: the frozen snapshot
+        once the sweep is done, or the live set while still scanning."""
+        return self._frozen_networks if self._scan.results else self._networks()
+
+    def _freeze_networks(self) -> None:
+        self._frozen_networks = self._networks()
+        self._selected_network = 0
+
+    def _rescan_networks(self) -> None:
+        with self._lock:
+            self._aps.clear()
+            self._clients.clear()
+        self._frozen_networks = []
+        self._selected_network = 0
+        self._scan.start()
+
     def _selected_network_bssid(self) -> "str | None":
-        networks = self._networks()
+        networks = self._display_networks()
         if 0 <= self._selected_network < len(networks):
             return networks[self._selected_network][0]
         return None
@@ -384,6 +410,10 @@ class DeviceFinder(NavigationMixin):
         content_top = _CONTENT_TOP
         content_h = h - content_top - _ACTION_BAR_BOTTOM_OFFSET
 
+        # Freeze the networks list the moment the sweep's time is up.
+        if self.current_view == "networks" and self._scan.tick():
+            self._freeze_networks()
+
         if self.current_view == "networks":
             self._render_networks(c, img, content_top, content_h, w, font_xs, _t)
         elif self.current_view == "clients":
@@ -392,13 +422,22 @@ class DeviceFinder(NavigationMixin):
             self._render_hunt(c, img, content_top, content_h, w, font_sm, font_xs, _t)
 
     def _render_networks(self, c, img, content_top, content_h, w, font_xs, _t) -> None:
-        networks = self._networks()
+        if self._scan.scanning:
+            self._scan.render_scanning(
+                c, img,
+                tr('Found {n} networks...').format(n=len(self._networks())),
+                theme=_t, top=content_top + 2,
+            )
+            render_key_hints(c, img, [("OK", tr('Skip')), ("ESC", tr('Exit'))], text_color=_t.muted)
+            return
+
+        networks = self._display_networks()
         if not networks:
             c.text(
                 (_PAD_X, content_top + 8),
-                tr('Scanning for networks...') if self._running else tr('No networks found'),
+                tr('No networks found.'),
                 font=font_xs,
-                fill=WARNING if self._running else _t.muted,
+                fill=_t.muted,
             )
         else:
             rows = []
@@ -416,7 +455,7 @@ class DeviceFinder(NavigationMixin):
             self._net_table.render(c, img, rect=(0, content_top, w, content_h))
 
         render_action_bar(
-            c, img, [tr('Open'), tr('Hunt')],
+            c, img, [tr('Open'), tr('Hunt'), tr('Rescan')],
             base_centers=self._ctx.capabilities.action_slot_centers,
             key_labels=self._ctx.capabilities.action_slot_key_labels,
         )
@@ -514,15 +553,26 @@ class DeviceFinder(NavigationMixin):
         return self._on_key_hunt(key)
 
     def _on_key_networks(self, key: str) -> "str | None":
+        if self._scan.scanning:
+            # OK / Skip ends the sweep early and freezes what's been found.
+            if key in ("OK", KEY1):
+                self._scan.finish_early()
+                self._freeze_networks()
+            elif key == "BACK":
+                return self._nav_pop()
+            return None
+        if key == KEY3:
+            self._rescan_networks()
+            return None
         if key == KEY1:
             key = "OK"
-        networks = self._networks()
+        networks = self._display_networks()
         if key == "OK":
             if networks:
                 self._selected_client = 0
                 self._nav_push("clients")
         elif key == KEY2:
-            if networks:
+            if networks and 0 <= self._selected_network < len(networks):
                 bssid, ap = networks[self._selected_network]
                 self._start_hunt("ap", bssid, ap.get("essid") or "<hidden>")
         elif key == "UP":
@@ -543,7 +593,7 @@ class DeviceFinder(NavigationMixin):
                 cl = clients[self._selected_client]
                 self._start_hunt("client", cl["mac"], cl["mac"])
         elif key == KEY2:
-            networks = self._networks()
+            networks = self._display_networks()
             if 0 <= self._selected_network < len(networks):
                 nb, ap = networks[self._selected_network]
                 self._start_hunt("ap", nb, ap.get("essid") or "<hidden>")

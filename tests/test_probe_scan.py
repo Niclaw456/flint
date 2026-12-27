@@ -151,3 +151,72 @@ def test_cli_run_starts_and_stops_capture(tool, ctx):
     assert tool._iface == "wlan0"
     result = next(e for e in events if e["type"] == "result")
     assert "AA:BB:CC:DD:EE:01" in result["data"]["probes"]
+
+
+# ---------------------------------------------------------------------------
+# Two-phase scan UX (ScanPhase): sweep with animation -> frozen device list.
+# ---------------------------------------------------------------------------
+
+def _drain_gate(tool):
+    for _ in range(50):
+        if not getattr(tool._gate, "_checking", False):
+            break
+        time.sleep(0.01)
+
+
+def test_ok_starts_scanning(tool, ctx, monkeypatch):
+    monkeypatch.setattr(tool, "_sniff_worker", lambda iface: None)
+    tool.init(ctx)
+    _drain_gate(tool)
+    assert not tool._scan.scanning        # idle until OK
+    tool.on_key(ctx, "OK")
+    assert tool._scan.scanning
+    img = Image.new("RGB", (320, 170))
+    c = ScaledDraw(img)
+    tool.render(c, img)                    # scanning animation must not raise
+    tool.deinit(ctx)
+
+
+def test_ok_during_scan_freezes_list(tool, ctx, monkeypatch):
+    monkeypatch.setattr(tool, "_sniff_worker", lambda iface: None)
+    tool.init(ctx)
+    _drain_gate(tool)
+    tool.on_key(ctx, "OK")                  # start
+    with tool._lock:
+        tool._probes["AA:BB:CC:DD:EE:01"] = {"NetA"}
+        tool._probes["AA:BB:CC:DD:EE:02"] = {"NetB", "NetC"}
+    tool.on_key(ctx, "OK")                  # Skip -> freeze
+    assert tool._scan.results
+    assert len(tool._table.rows) == 2       # frozen list built once
+    img = Image.new("RGB", (320, 170))
+    c = ScaledDraw(img)
+    tool.render(c, img)
+    tool.deinit(ctx)
+
+
+def test_tick_at_deadline_freezes(tool, ctx, monkeypatch):
+    monkeypatch.setattr(tool, "_sniff_worker", lambda iface: None)
+    tool.init(ctx)
+    _drain_gate(tool)
+    tool.on_key(ctx, "OK")
+    with tool._lock:
+        tool._probes["AA:BB:CC:DD:EE:01"] = {"NetA"}
+    tool._scan._deadline = 0.0
+    img = Image.new("RGB", (320, 170))
+    c = ScaledDraw(img)
+    tool.render(c, img)
+    assert tool._scan.results and len(tool._table.rows) == 1
+    tool.deinit(ctx)
+
+
+def test_ok_in_results_rescans(tool, ctx, monkeypatch):
+    monkeypatch.setattr(tool, "_sniff_worker", lambda iface: None)
+    tool.init(ctx)
+    _drain_gate(tool)
+    tool.on_key(ctx, "OK")
+    tool._scan.finish_early()
+    tool._freeze()
+    assert tool._scan.results
+    tool.on_key(ctx, "OK")                  # rescan
+    assert tool._scan.scanning
+    tool.deinit(ctx)

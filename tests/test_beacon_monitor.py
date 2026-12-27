@@ -184,3 +184,66 @@ def test_ok_does_not_start_second_worker_while_stopped_capture_finishes(tool, ct
     tool.on_key(ctx, "OK")
 
     assert starts == []
+
+
+# ---------------------------------------------------------------------------
+# Two-phase scan UX (ScanPhase): sweep with animation -> frozen list.
+# ---------------------------------------------------------------------------
+
+def _drain_gate(tool):
+    for _ in range(50):
+        if not getattr(tool._gate, "_checking", False):
+            break
+        time.sleep(0.01)
+
+
+def test_starts_in_scanning_phase(tool, ctx, monkeypatch):
+    monkeypatch.setattr(tool, "_worker", lambda: None)  # don't touch real HAL sweep
+    tool.init(ctx)
+    _drain_gate(tool)
+    assert tool._scan.scanning
+    img = Image.new("RGB", (320, 170))
+    c = ScaledDraw(img)
+    tool.render(c, img)   # scanning screen (animation) must not raise
+    tool.deinit(ctx)
+
+
+def test_ok_during_scan_freezes_results_strongest_first(tool, ctx, monkeypatch):
+    monkeypatch.setattr(tool, "_worker", lambda: None)
+    tool.init(ctx)
+    _drain_gate(tool)
+    tool._beacons = [
+        {"ssid": "Weak", "bssid": "AA:AA:AA:AA:AA:AA", "channel": 1, "rssi": -80},
+        {"ssid": "Strong", "bssid": "BB:BB:BB:BB:BB:BB", "channel": 6, "rssi": -40},
+    ]
+    tool.on_key(ctx, "OK")   # Skip -> freeze
+    assert tool._scan.results
+    assert tool._frozen[0]["ssid"] == "Strong"
+    img = Image.new("RGB", (320, 170))
+    c = ScaledDraw(img)
+    tool.render(c, img)      # results table must not raise
+    tool.deinit(ctx)
+
+
+def test_tick_at_deadline_freezes(tool, ctx, monkeypatch):
+    monkeypatch.setattr(tool, "_worker", lambda: None)
+    tool.init(ctx)
+    _drain_gate(tool)
+    tool._beacons = [{"ssid": "N", "bssid": "AA:AA:AA:AA:AA:AA", "channel": 1, "rssi": -50}]
+    tool._scan._deadline = 0.0   # force the sweep timer to be up
+    img = Image.new("RGB", (320, 170))
+    c = ScaledDraw(img)
+    tool.render(c, img)          # render's tick() should flip to results
+    assert tool._scan.results and len(tool._frozen) == 1
+    tool.deinit(ctx)
+
+
+def test_ok_in_results_rescans(tool, ctx, monkeypatch):
+    monkeypatch.setattr(tool, "_worker", lambda: None)
+    tool.init(ctx)
+    _drain_gate(tool)
+    tool.on_key(ctx, "OK")       # freeze
+    assert tool._scan.results
+    tool.on_key(ctx, "OK")       # rescan
+    assert tool._scan.scanning
+    tool.deinit(ctx)

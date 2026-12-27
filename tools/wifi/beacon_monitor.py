@@ -12,6 +12,7 @@ from flint.display.theme import ERROR, INFO
 from flint.ui.key_hints import render_key_hints
 from flint.ui.monitor_source_gate import MonitorSourceGate
 from flint.ui.primitives import draw_tool_header, HEADER_H
+from flint.ui.scan_phase import ScanPhase
 from flint.ui.theme import Theme
 from pixie.screens.param_screen import ParamDef
 from pixie.widgets import ScrollableTable, ROW_H
@@ -50,13 +51,18 @@ class BeaconMonitor:
         self._gate = MonitorSourceGate()
         self._running = False
         self._error: str | None = None
-        self._beacons: list[dict] = []
+        self._beacons: list[dict] = []        # live set, filled during the sweep
+        self._frozen: list[dict] = []          # snapshot shown in the results list
         self._scroll_offset = 0
         self._ctx: Any = None
         self._iface: str = ""
         self._stop_event = threading.Event()
         self._worker_thread: threading.Thread | None = None
         self._table: ScrollableTable | None = None
+        # Two-phase UX: sweep with a radar animation, then a frozen list. The
+        # old live table rebuilt every frame while the worker mutated it, which
+        # was the lag. See flint/ui/scan_phase.py / ADR-0043.
+        self._scan = ScanPhase()
 
     def cli_run(
         self,
@@ -103,6 +109,7 @@ class BeaconMonitor:
         self._running = False
         self._error = None
         self._beacons = []
+        self._frozen = []
         self._scroll_offset = 0
         self._stop_event = threading.Event()
         self._table = None
@@ -121,23 +128,26 @@ class BeaconMonitor:
     def on_key(self, ctx: Any, key: str) -> str | None:
         if self._gate.blocked:
             return self._gate.on_key(ctx, key)
-        if key == "OK":
-            if self._running:
-                self._stop_event.set()
-                self._running = False
-            else:
-                if self._worker_thread and self._worker_thread.is_alive():
-                    return None
-                self._error = None
-                self._stop_event = threading.Event()
-                self._start_scan()
-        elif key in ("UP", "DOWN"):
-            if self._table:
-                self._table.on_key(key)
-        elif key == "BACK":
+        if key == "BACK":
             self._stop_event.set()
             self._running = False
             return "BACK"
+        if self._scan.scanning:
+            # OK ends the sweep early and shows whatever was found so far.
+            if key == "OK":
+                self._scan.finish_early()
+                self._freeze_results()
+            return None
+        # Results phase: OK rescans, arrows scroll the frozen list.
+        if key == "OK":
+            if self._worker_thread and self._worker_thread.is_alive():
+                return None
+            self._error = None
+            self._stop_event = threading.Event()
+            self._start_scan()
+        elif key in ("UP", "DOWN"):
+            if self._table:
+                self._table.on_key(key)
         return None
 
     def render(self, c: ScaledDraw, img, theme=None) -> None:
@@ -153,9 +163,13 @@ class BeaconMonitor:
 
         draw_tool_header(c, img, tr('BEACON MONITOR'), title_color=_t.accent, bg_color=_t.status_bg)
 
-        status_color = INFO if self._running else _t.muted
-        status_text = tr('LIVE') if self._running else tr('IDLE')
-        c.text((w - 30, 3), status_text, font=font_sm, fill=status_color)
+        # Flip to the results list the moment the sweep's time is up.
+        if self._scan.tick():
+            self._freeze_results()
+
+        status_color = INFO if self._scan.scanning else _t.muted
+        status_text = tr('SCAN') if self._scan.scanning else tr('DONE')
+        c.text((w - 34, 3), status_text, font=font_sm, fill=status_color)
 
         if self._error:
             c.text((_PAD_X, _HEADER_H + 8), tr('ERR: {value_0}').format(value_0=self._error[:44]), font=font_xs, fill=ERROR)
@@ -166,9 +180,17 @@ class BeaconMonitor:
         content_bottom = h - 14 - _PAD_Y
         content_h = content_bottom - content_top
 
-        if not self._beacons:
-            msg = tr('Scanning...') if self._running else tr('No beacons')
-            c.text((_PAD_X, content_top + 8), msg, font=font_xs, fill=_t.muted)
+        if self._scan.scanning:
+            self._scan.render_scanning(
+                c, img,
+                tr('Found {n} networks...').format(n=len(self._beacons)),
+                theme=_t, top=content_top + 2,
+            )
+            render_key_hints(c, img, [("OK", tr('Skip')), ("ESC", tr('Exit'))], text_color=_t.muted)
+            return
+
+        if not self._frozen:
+            c.text((_PAD_X, content_top + 8), tr('No beacons found.'), font=font_xs, fill=_t.muted)
         else:
             rows = [
                 [
@@ -177,7 +199,7 @@ class BeaconMonitor:
                     str(ap.get("channel", "")),
                     str(ap.get("rssi", "")),
                 ]
-                for ap in self._beacons
+                for ap in self._frozen
             ]
             if self._table is None:
                 self._table = ScrollableTable(
@@ -191,15 +213,29 @@ class BeaconMonitor:
             table_rect = (_PAD_X, content_top, w - _PAD_X, content_h)
             self._table.render(c, img, table_rect)
 
-        hint = [("OK", tr('Stop')), ("ESC", tr('Exit'))] if self._running else [("OK", tr('Scan')), ("ESC", tr('Exit'))]
-        render_key_hints(c, img, hint, text_color=_t.muted)
+        render_key_hints(c, img, [("OK", tr('Rescan')), ("ESC", tr('Exit'))], text_color=_t.muted)
 
     # ------------------------------------------------------------------
 
     def _start_scan(self) -> None:
+        self._beacons = []
+        self._frozen = []
+        self._table = None
+        self._scan.start()
         self._running = True
         self._worker_thread = threading.Thread(target=self._worker, daemon=True)
         self._worker_thread.start()
+
+    def _freeze_results(self) -> None:
+        """End the sweep and snapshot what was heard into the results list,
+        strongest signal first. Non-blocking — the worker tears its own monitor
+        session down in its finally block."""
+        self._stop_event.set()
+        self._running = False
+        self._frozen = sorted(
+            self._beacons, key=lambda ap: ap.get("rssi", -999), reverse=True
+        )
+        self._table = None
 
     def _worker(self) -> None:
         ctx = self._ctx

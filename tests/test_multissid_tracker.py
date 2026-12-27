@@ -87,7 +87,8 @@ def test_on_key_key1_toggles_capture(tool, ctx):
 
 
 def test_on_key_tab_no_longer_toggles_capture(tool, ctx):
-    """ADR-0022: TAB only switches view/mode; start/stop is OK or slot 1."""
+    """ADR-0022: TAB only switches view/mode
+    start/stop is OK or slot 1."""
     tool.init(ctx)
     tool.on_key(ctx, "TAB")
     assert not tool._running
@@ -159,10 +160,16 @@ def test_render_detail_view_does_not_raise(tool, ctx):
     tool.deinit(ctx)
 
 
-def test_on_key_ok_switches_to_detail(tool, ctx):
+def test_on_key_ok_switches_to_detail(tool, ctx, monkeypatch):
+    # A device only appears in the (frozen) list after a sweep finishes, so
+    # scan -> collect -> freeze, then OK on the selected row opens its detail.
+    monkeypatch.setattr(tool, "_sniff_worker", lambda iface: None)
     tool.init(ctx)
+    tool.on_key(ctx, "OK")                 # start scanning
     tool._on_probe("AA:BB:CC:DD:EE:FF", "Net1", -60)
-    tool.on_key(ctx, "OK")
+    tool._freeze()                          # end sweep -> frozen list
+    assert tool._list_screen._items         # the device is now in the list
+    tool.on_key(ctx, "OK")                  # select it -> detail
     assert tool.current_view == "detail"
     tool.deinit(ctx)
 
@@ -283,4 +290,27 @@ def test_cli_run_reports_confirmed_devices(tool, ctx, monkeypatch):
     assert results
     devices = results[0]["devices"]
     assert any(d["confirmed"] for d in devices)
+    tool.deinit(ctx)
+
+
+# ---------------------------------------------------------------------------
+# Two-phase scan UX (ScanPhase): capture sweep -> frozen list + Rescan.
+# ---------------------------------------------------------------------------
+
+def test_scan_phase_freeze_builds_list_and_rescan(tool, ctx, monkeypatch):
+    monkeypatch.setattr(tool, "_sniff_worker", lambda iface: None)
+    tool.init(ctx)
+    assert not tool._scan.scanning
+    tool.on_key(ctx, "OK")                  # start scanning
+    assert tool._scan.scanning
+    tool._on_probe("AA:BB:CC:DD:EE:01", "NetA", -60)
+    tool._on_probe("AA:BB:CC:DD:EE:02", "NetB", -50)
+    assert not tool._list_screen._items     # nothing rebuilt mid-sweep (no lag)
+    tool._scan._deadline = 0.0
+    img = Image.new("RGB", (320, 170))
+    c = ScaledDraw(img)
+    tool.render(c, img)                      # tick -> freeze
+    assert tool._scan.results and len(tool._list_screen._items) == 2
+    tool.on_key(ctx, "KEY1")                 # Rescan
+    assert tool._scan.scanning
     tool.deinit(ctx)

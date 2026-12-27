@@ -6,6 +6,13 @@ See [docs/releasing.md](docs/releasing.md) for how to generate entries.
 
 ---
 
+## [0.0.94] - 2026-12-28
+
+### Wi-Fi
+- **Improved:** The Wi-Fi scanning tools no longer update their list in real time while scanning, which was laggy and made the list jump around under your cursor. **Beacon Monitor**, **Probe Scan**, **Multi-SSID Tracker** and **Device Finder** now scan in two steps: a short sweep with a radar animation and a live "found N" count, then a clean, frozen list you scroll and pick from. Press **OK** to skip the wait and see results early; use **Rescan** to sweep again. (Device Finder's Hunt mode still tracks your chosen target live.) Same scan-phase engine as the Deauth target picker.
+
+---
+
 ## [0.0.93] - 2026-12-27
 
 ### Wi-Fi

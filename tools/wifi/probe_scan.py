@@ -12,13 +12,14 @@ from flint.core.nav_mixin import NavigationMixin
 from flint.core.paths import flint_home
 from flint.core.tool import flint_tool
 from flint.display.config import ScaledDraw, _default_font
-from flint.display.theme import ERROR, INFO, SUCCESS, WARNING
+from flint.display.theme import ERROR, INFO, SUCCESS
 from flint.ui.key_hints import ACTION_BAR_H, render_action_bar, render_key_hints, HINT_H
 from pixie.keys import KEY1, KEY2
 from pixie.screens.param_screen import ParamDef
 from flint.ui.primitives import draw_tool_header, HEADER_H
 from flint.ui.theme import Theme
 from flint.ui.monitor_source_gate import MonitorSourceGate
+from flint.ui.scan_phase import ScanPhase
 from pixie.widgets import ScrollableTable, ROW_H
 from tools.wifi._chanhop import channel_hop_loop
 from tools.wifi._iface import enter_monitor_mode, exit_monitor_mode, monitor_source_ready
@@ -64,6 +65,10 @@ class ProbeScan(NavigationMixin):
         self._selected_idx = 0
         self._detail_scroll = 0
         self._export_msg: str | None = None
+        # Two-phase UX: capture for a short sweep (radar animation + live
+        # count), then freeze the device list. The old live table rebuilt every
+        # frame while probes streamed in. See flint/ui/scan_phase.py.
+        self._scan = ScanPhase()
 
     # ------------------------------------------------------------------
     # Tool contract
@@ -75,6 +80,7 @@ class ProbeScan(NavigationMixin):
         self._running = False
         self._error = None
         self._export_msg = None
+        self._scan.reset()
         self._nav_init("devices")
         ifaces = ctx.hal.sys_net_interfaces() or []
         self._iface = next((i for i in ifaces if i.startswith("wlan")), ifaces[0] if ifaces else "wlan0")
@@ -150,7 +156,13 @@ class ProbeScan(NavigationMixin):
         if self.current_view == "detail":
             self._render_detail(c, img, _t)
         else:
-            self._render_devices(c, img, _t)
+            # Flip to the frozen list the moment the sweep's time is up.
+            if self._scan.tick():
+                self._freeze()
+            if self._scan.scanning:
+                self._render_scanning(c, img, _t)
+            else:
+                self._render_devices(c, img, _t)
 
         if self._export_msg:
             font = _default_font(_t.font_size_xs)
@@ -159,33 +171,40 @@ class ProbeScan(NavigationMixin):
     def on_key(self, ctx: Any, key: str) -> str | None:
         if self._gate.blocked:
             return self._gate.on_key(ctx, key)
-        # Slot 1 mirrors OK (Start/Stop) so the primary action stays visible
-        # in the positional footer; slot 2 exports (ADR-0022).
-        if key in ("OK", KEY1):
-            self._toggle_capture()
-        elif key == KEY2:
-            self._do_export()
-        elif key == "RIGHT" and self.current_view == "devices":
-            self._nav_push("detail")
-            self._detail_scroll = 0
-        elif key == "LEFT" and self.current_view == "detail":
-            self._nav_pop()
-        elif key == "BACK":
+        if key == "BACK":
             return self._nav_pop()
-        elif self.current_view == "devices":
-            if key == "UP":
-                self._selected_idx = max(0, self._selected_idx - 1)
-                self._table.on_key("UP")
-            elif key == "DOWN":
-                with self._lock:
-                    max_idx = max(0, len(self._probes) - 1)
-                self._selected_idx = min(self._selected_idx + 1, max_idx)
-                self._table.on_key("DOWN")
-        elif self.current_view == "detail":
-            if key == "UP":
+        if self.current_view == "detail":
+            if key == "LEFT":
+                self._nav_pop()
+            elif key == "UP":
                 self._detail_scroll = max(0, self._detail_scroll - 1)
             elif key == "DOWN":
                 self._detail_scroll += 1
+            return None
+        # Devices view. Slot 1 mirrors OK (the primary action); slot 2 exports.
+        if self._scan.scanning:
+            # OK / Skip ends the sweep early; Export still works on what's in.
+            if key in ("OK", KEY1):
+                self._freeze()
+            elif key == KEY2:
+                self._do_export()
+            return None
+        # Results / idle: OK (re)scans, arrows scroll, RIGHT opens detail.
+        if key in ("OK", KEY1):
+            self._start_capture()
+        elif key == KEY2:
+            self._do_export()
+        elif key == "RIGHT":
+            self._nav_push("detail")
+            self._detail_scroll = 0
+        elif key == "UP":
+            self._selected_idx = max(0, self._selected_idx - 1)
+            self._table.on_key("UP")
+        elif key == "DOWN":
+            with self._lock:
+                max_idx = max(0, len(self._probes) - 1)
+            self._selected_idx = min(self._selected_idx + 1, max_idx)
+            self._table.on_key("DOWN")
         return None
 
     # ------------------------------------------------------------------
@@ -193,6 +212,8 @@ class ProbeScan(NavigationMixin):
     # ------------------------------------------------------------------
 
     def _toggle_capture(self) -> None:
+        # CLI path only (headless, no scan-phase UI). The UI uses
+        # _start_capture()/_freeze() below.
         if self._running:
             self._running = False
         else:
@@ -203,6 +224,28 @@ class ProbeScan(NavigationMixin):
                 self._running = False
                 return
             threading.Thread(target=self._sniff_worker, args=(self._iface,), daemon=True).start()
+
+    def _start_capture(self) -> None:
+        """Begin (or restart) a capture sweep: clear, animate, collect quietly."""
+        self._error = None
+        self._export_msg = None
+        self._selected_idx = 0
+        if not self._iface:
+            self._error = "No wlan interface"
+            return
+        with self._lock:
+            self._probes.clear()
+            self._signal.clear()
+        self._table.rows = []
+        self._scan.start()
+        self._running = True
+        threading.Thread(target=self._sniff_worker, args=(self._iface,), daemon=True).start()
+
+    def _freeze(self) -> None:
+        """End the sweep and build the frozen device list once."""
+        self._running = False   # the worker's stop condition
+        self._scan.finish_early()
+        self._refresh_table()
 
     def _sniff_worker(self, iface: str) -> None:
         self._mon_iface = None
@@ -233,7 +276,8 @@ class ProbeScan(NavigationMixin):
                 self._probes[mac].add(ssid)
             if rssi is not None:
                 self._signal[mac] = rssi
-        self._refresh_table()
+        # The table is built once in _freeze() (results phase), not on every
+        # probe — rebuilding it per frame while probes streamed in was the lag.
 
     def _refresh_table(self) -> None:
         with self._lock:
@@ -275,12 +319,25 @@ class ProbeScan(NavigationMixin):
     def _render_header(self, c: ScaledDraw, img, w: int, _t: Theme) -> None:
         draw_tool_header(c, img, tr('PROBE SCAN'), title_color=_t.accent, bg_color=_t.status_bg)
         font = _default_font(_t.font_size_sm)
-        status_color = INFO if self._running else _t.muted
-        status = tr('RUN') if self._running else tr('IDLE')
+        status_color = INFO if self._scan.scanning else _t.muted
+        status = tr('SCAN') if self._scan.scanning else tr('DONE')
         with self._lock:
             count = len(self._probes)
         summary = f"{count} dev  {status}"
         c.text((w - 72, 4), summary, fill=status_color, font=font)
+
+    def _render_scanning(self, c: ScaledDraw, img, _t: Theme) -> None:
+        content_top = _HEADER_H + _PAD_Y
+        with self._lock:
+            n = len(self._probes)
+        self._scan.render_scanning(
+            c, img, tr('Found {n} devices...').format(n=n), theme=_t, top=content_top + 2
+        )
+        render_action_bar(
+            c, img, [tr('Skip'), tr('Export')],
+            base_centers=self._ctx.capabilities.action_slot_centers,
+            key_labels=self._ctx.capabilities.action_slot_key_labels,
+        )
 
     def _render_devices(self, c: ScaledDraw, img, _t: Theme) -> None:
         font = _default_font(_t.font_size_xs)
@@ -295,10 +352,10 @@ class ProbeScan(NavigationMixin):
             return
 
         if not self._table.rows:
-            msg = tr('OK: start capture') if not self._running else tr('Scanning...')
-            color = _t.muted if not self._running else WARNING
-            c.text((_PAD_X, content_top + 20), msg, fill=color, font=font)
-            render_action_bar(c, img, [tr('Start'), tr('Export')], base_centers=self._ctx.capabilities.action_slot_centers, key_labels=self._ctx.capabilities.action_slot_key_labels)
+            msg = tr('No probes found.') if self._scan.results else tr('Press OK to scan.')
+            c.text((_PAD_X, content_top + 20), msg, fill=_t.muted, font=font)
+            label = tr('Rescan') if self._scan.results else tr('Scan')
+            render_action_bar(c, img, [label, tr('Export')], base_centers=self._ctx.capabilities.action_slot_centers, key_labels=self._ctx.capabilities.action_slot_key_labels)
             return
 
         # 4th element is a height, not content_bottom's absolute y — the
@@ -308,7 +365,7 @@ class ProbeScan(NavigationMixin):
         rect = (0, content_top, img.width, content_bottom - content_top)
         self._table.render(c, img, rect)
 
-        render_action_bar(c, img, [tr('Stop') if self._running else tr('Start'), tr('Export')], base_centers=self._ctx.capabilities.action_slot_centers, key_labels=self._ctx.capabilities.action_slot_key_labels)
+        render_action_bar(c, img, [tr('Rescan'), tr('Export')], base_centers=self._ctx.capabilities.action_slot_centers, key_labels=self._ctx.capabilities.action_slot_key_labels)
 
     def _render_detail(self, c: ScaledDraw, img, _t: Theme) -> None:
         font_sm = _default_font(_t.font_size_sm)

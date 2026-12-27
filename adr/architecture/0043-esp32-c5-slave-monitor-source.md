@@ -887,3 +887,24 @@ own firmware, exactly as Nico's Cardlab-v2 C5 slave already does (`BSPAM5` in
 Covered by `tests/test_hal_c5_beacon_spam.py` and the c5/onboard cases in
 `tests/test_beacon_spam_tool.py`. Not yet verified on hardware — the firmware
 needs flashing (FW v4).
+
+### Follow-up (0.0.94): scan-phase rollout to the discovery tools
+
+The live-updating scan screens (a ScrollableTable/ListMenuScreen rebuilt every
+frame while the capture worker mutated the backing dict) were laggy and
+reshuffled under the cursor. Extracted the Deauth picker's two-phase pattern
+into `flint/ui/scan_phase.py` (`ScanPhase`: idle→scanning→results, with a
+RadarPulse + ProgressBar + live count scanning screen) and applied it to the
+four discovery tools:
+
+- **Beacon Monitor**, **Probe Scan**, **Multi-SSID Tracker**: sweep →
+  freeze a sorted/static list → Rescan. Their workers stop at freeze; the
+  per-probe/per-beacon table rebuild is gone (built once in `_freeze*`).
+- **Device Finder**: only the *networks* view freezes (snapshot for display);
+  the worker keeps running because Hunt and the client list read its live data.
+  Networks view gains a third slot, Rescan.
+
+MAC Tracker is deliberately left for a later pass: per the user it should scan →
+list → pick one AP → track that one live (a different flow from freeze-to-list).
+Covered by `tests/test_scan_phase.py` and the scan-phase cases added to each
+tool's test file.

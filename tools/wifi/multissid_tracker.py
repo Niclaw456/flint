@@ -19,6 +19,7 @@ from flint.ui.primitives import draw_tool_header, HEADER_H
 from pixie.keys import KEY1, KEY2
 from flint.ui.theme import Theme
 from flint.ui.monitor_source_gate import MonitorSourceGate
+from flint.ui.scan_phase import ScanPhase
 from pixie.screens.list_menu_screen import ListMenuScreen, ListItem
 from pixie.screens.param_screen import ParamDef
 from tools.wifi._chanhop import channel_hop_loop
@@ -61,6 +62,9 @@ class MultiSSIDTracker(NavigationMixin):
         self._detail_scroll = 0
         self._export_msg: str | None = None
         self._list_screen: ListMenuScreen = ListMenuScreen(items=[], on_select=self._on_device_select)
+        # Two-phase UX: capture sweep (radar animation + live count), then a
+        # frozen list. The old live list rebuilt every probe. See scan_phase.py.
+        self._scan = ScanPhase()
 
     def cli_run(
         self,
@@ -121,6 +125,7 @@ class MultiSSIDTracker(NavigationMixin):
         self._running = False
         self._error = None
         self._export_msg = None
+        self._scan.reset()
         self._nav_init("devices")
         ifaces = ctx.hal.sys_net_interfaces() or []
         self._iface = next((i for i in ifaces if i.startswith("wlan")), ifaces[0] if ifaces else "wlan0")
@@ -150,7 +155,12 @@ class MultiSSIDTracker(NavigationMixin):
         if self.current_view == "detail":
             self._render_detail(c, img, _t)
         else:
-            self._render_devices(c, img, _t)
+            if self._scan.tick():
+                self._freeze()
+            if self._scan.scanning:
+                self._render_scanning(c, img, _t)
+            else:
+                self._render_devices(c, img, _t)
 
         if self._export_msg:
             font = _default_font(_t.font_size_xs)
@@ -160,26 +170,35 @@ class MultiSSIDTracker(NavigationMixin):
     def on_key(self, ctx: Any, key: str) -> str | None:
         if self._gate.blocked:
             return self._gate.on_key(ctx, key)
-        if key == "OK" and self.current_view == "devices" and self._list_screen._items:
-            self._list_screen.on_key(key)
-            return None
-        # Slot 1 mirrors OK (Start/Stop) so the primary action stays visible
-        # in the positional footer; slot 2 exports (ADR-0022).
-        if key in ("OK", KEY1):
-            self._toggle_capture()
-        elif key == KEY2:
-            self._do_export()
-        elif key == "LEFT" and self.current_view == "detail":
-            self._nav_pop()
-        elif key == "BACK":
+        if key == "BACK":
             return self._nav_pop()
-        elif self.current_view == "devices":
-            self._list_screen.on_key(key)
-        elif self.current_view == "detail":
-            if key == "UP":
+        if self.current_view == "detail":
+            if key == "LEFT":
+                self._nav_pop()
+            elif key == "UP":
                 self._detail_scroll = max(0, self._detail_scroll - 1)
             elif key == "DOWN":
                 self._detail_scroll += 1
+            return None
+        # Devices view. Slot 1 = Rescan, slot 2 = Export; OK opens the selected
+        # device (or starts a scan when the list is empty).
+        if self._scan.scanning:
+            if key in ("OK", KEY1):
+                self._freeze()
+            elif key == KEY2:
+                self._do_export()
+            return None
+        if key == KEY1:
+            self._start_capture()
+        elif key == KEY2:
+            self._do_export()
+        elif key == "OK":
+            if self._list_screen._items:
+                self._list_screen.on_key(key)   # select -> detail
+            else:
+                self._start_capture()
+        else:
+            self._list_screen.on_key(key)        # UP/DOWN scroll
         return None
 
     # ------------------------------------------------------------------
@@ -187,6 +206,7 @@ class MultiSSIDTracker(NavigationMixin):
     # ------------------------------------------------------------------
 
     def _toggle_capture(self) -> None:
+        # CLI path only (headless). The UI uses _start_capture()/_freeze().
         if self._running:
             self._running = False
         else:
@@ -198,6 +218,30 @@ class MultiSSIDTracker(NavigationMixin):
                 return
             self._worker_thread = threading.Thread(target=self._sniff_worker, args=(self._iface,), daemon=True)
             self._worker_thread.start()
+
+    def _start_capture(self) -> None:
+        """Begin (or restart) a capture sweep: clear, animate, collect quietly."""
+        self._error = None
+        self._export_msg = None
+        self._selected_idx = 0
+        if not self._iface:
+            self._error = "No wlan interface"
+            return
+        with self._lock:
+            self._probes.clear()
+            self._signal.clear()
+            self._confirmed.clear()
+        self._list_screen = ListMenuScreen(items=[], on_select=self._on_device_select)
+        self._scan.start()
+        self._running = True
+        self._worker_thread = threading.Thread(target=self._sniff_worker, args=(self._iface,), daemon=True)
+        self._worker_thread.start()
+
+    def _freeze(self) -> None:
+        """End the sweep and build the frozen device list once."""
+        self._running = False   # the worker's stop condition
+        self._scan.finish_early()
+        self._rebuild_list()
 
     def _sniff_worker(self, iface: str) -> None:
         self._mon_iface = None
@@ -230,7 +274,8 @@ class MultiSSIDTracker(NavigationMixin):
                 self._signal[mac] = rssi
             if len(self._probes[mac]) >= _MULTISSID_THRESHOLD:
                 self._confirmed.add(mac)
-        self._rebuild_list()
+        # The list is built once in _freeze() (results phase), not per probe —
+        # rebuilding a ListMenuScreen every probe while they streamed was the lag.
 
     def _on_device_select(self, idx: int) -> None:
         self._selected_idx = idx
@@ -307,10 +352,23 @@ class MultiSSIDTracker(NavigationMixin):
         with self._lock:
             total = len(self._probes)
             confirmed = len(self._confirmed)
-        status_color = INFO if self._running else _t.muted
-        status = tr('RUN') if self._running else tr('IDLE')
+        status_color = INFO if self._scan.scanning else _t.muted
+        status = tr('SCAN') if self._scan.scanning else tr('DONE')
         summary = f"{total} dev  {confirmed}!  {status}"
         c.text((w - 100, 4), summary, fill=status_color, font=font)
+
+    def _render_scanning(self, c: ScaledDraw, img, _t: Theme) -> None:
+        content_top = _HEADER_H + _PAD_Y
+        with self._lock:
+            n = len(self._probes)
+        self._scan.render_scanning(
+            c, img, tr('Found {n} devices...').format(n=n), theme=_t, top=content_top + 2
+        )
+        render_action_bar(
+            c, img, [tr('Skip'), tr('Export')],
+            base_centers=self._ctx.capabilities.action_slot_centers,
+            key_labels=self._ctx.capabilities.action_slot_key_labels,
+        )
 
     def _render_devices(self, c: ScaledDraw, img, _t: Theme) -> None:
         font = _default_font(_t.font_size_xs)
@@ -322,16 +380,16 @@ class MultiSSIDTracker(NavigationMixin):
             return
 
         if not self._list_screen._items:
-            msg = tr('OK: start capture') if not self._running else tr('Scanning probes...')
-            color = _t.muted if not self._running else WARNING
-            c.text((_PAD_X, content_top + 20), msg, fill=color, font=font)
+            msg = tr('No multi-SSID clients.') if self._scan.results else tr('Press OK to scan.')
+            c.text((_PAD_X, content_top + 20), msg, fill=_t.muted, font=font)
             c.text((_PAD_X, content_top + 36),
                       tr('Alert at {_MULTISSID_THRESHOLD}+ SSIDs').format(_MULTISSID_THRESHOLD=_MULTISSID_THRESHOLD), fill=_t.muted, font=font)
-            render_action_bar(c, img, [tr('Start'), tr('Export')], base_centers=self._ctx.capabilities.action_slot_centers, key_labels=self._ctx.capabilities.action_slot_key_labels)
+            label = tr('Rescan') if self._scan.results else tr('Scan')
+            render_action_bar(c, img, [label, tr('Export')], base_centers=self._ctx.capabilities.action_slot_centers, key_labels=self._ctx.capabilities.action_slot_key_labels)
             return
 
-        # Same slots as the empty state, so Export stays visible (ADR-0022).
-        self._list_screen.actions = ["Stop" if self._running else "Start", "Export"]
+        # Slot 1 rescans (OK opens the selected device); slot 2 exports.
+        self._list_screen.actions = ["Rescan", "Export"]
         self._list_screen.render(c, img, _t)
 
     def _render_detail(self, c: ScaledDraw, img, _t: Theme) -> None:
