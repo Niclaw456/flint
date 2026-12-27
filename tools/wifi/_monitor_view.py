@@ -13,6 +13,7 @@ from flint.core.i18n import tr
 import threading
 from typing import Any, Callable
 
+from flint.config import VERSION as _VERSION
 from flint.core.prefs import PrefsStore
 from flint.display.config import ScaledDraw, _default_font
 from flint.display.theme import ERROR, SUCCESS
@@ -183,6 +184,16 @@ class MonitorView:
         except Exception:
             header_w = len(header) * 6
         c.text((x + header_w + 6, y), tr('[ {badge} ]').format(badge=badge), fill=badge_color, font=font_xs)
+        # Diagnostic: the running flint version, right on this screen — so a
+        # user troubleshooting a missing/stale feature here (like the "c5"
+        # source) can tell at a glance whether a fresh install actually took
+        # effect, without leaving Wi-Fi to check System -> About.
+        version_label = f"v{_VERSION}"
+        try:
+            version_w = int(c.textlength(version_label, font=font_xs))
+        except Exception:
+            version_w = len(version_label) * 6
+        c.text((img.width - x - version_w, y), version_label, fill=_t.muted, font=font_xs)
         y += 12
 
         if self._error:
