@@ -15,15 +15,19 @@ def _wait_for(predicate, timeout=1.0):
 
 
 class _FakeHal:
-    def __init__(self, monitor_iface=None, nexmon_fw_active=False):
+    def __init__(self, monitor_iface=None, nexmon_fw_active=False, c5_ready=False):
         self._monitor_iface = monitor_iface
         self._nexmon_fw_active = nexmon_fw_active
+        self._c5_ready = c5_ready
 
     def wifi_monitor_iface(self):
         return self._monitor_iface
 
     def wifi_nexmon_fw_active(self):
         return self._nexmon_fw_active
+
+    def wifi_c5_ready(self):
+        return self._c5_ready
 
 
 class _FakeCtx:
@@ -96,6 +100,79 @@ def test_onboard_gate_reports_available_dongle_alternative(tmp_path, monkeypatch
     assert _wait_for(lambda: gate._available is False and gate.alternate_available)
     assert gate.blocked is True
     assert PrefsStore.load().monitor_source == "onboard"
+
+
+def test_c5_pref_checks_c5_slave_presence(tmp_path, monkeypatch):
+    # Regression test: the gate used to have no "c5" branch at all and fell
+    # through to the dongle check, so a tool would stay blocked forever with
+    # monitor_source="c5" even when the ESP32-C5 slave was detected and
+    # ready (this is exactly what a user hit on real hardware).
+    monkeypatch.setattr(PrefsStore, "_path", lambda: tmp_path / "prefs.json")
+    PrefsStore.save(Prefs(monitor_source="c5"))
+    from flint.ui.monitor_source_gate import MonitorSourceGate
+
+    gate = MonitorSourceGate()
+    gate.check(_FakeCtx(monitor_iface=None, nexmon_fw_active=False, c5_ready=True))
+    assert _wait_for(lambda: gate.blocked is False)
+
+
+def test_c5_pref_ignores_dongle_and_nexmon(tmp_path, monkeypatch):
+    monkeypatch.setattr(PrefsStore, "_path", lambda: tmp_path / "prefs.json")
+    PrefsStore.save(Prefs(monitor_source="c5"))
+    from flint.ui.monitor_source_gate import MonitorSourceGate
+
+    gate = MonitorSourceGate()
+    gate.check(_FakeCtx(monitor_iface="wlan1", nexmon_fw_active=True, c5_ready=False))
+    assert _wait_for(lambda: gate._available is False)
+    assert gate.blocked is True
+
+
+def test_c5_gate_reports_available_onboard_alternative(tmp_path, monkeypatch):
+    monkeypatch.setattr(PrefsStore, "_path", lambda: tmp_path / "prefs.json")
+    PrefsStore.save(Prefs(monitor_source="c5"))
+    from flint.ui.monitor_source_gate import MonitorSourceGate
+
+    gate = MonitorSourceGate()
+    gate.check(_FakeCtx(monitor_iface=None, nexmon_fw_active=True, c5_ready=False))
+
+    assert _wait_for(lambda: gate._available is False and gate.alternate_available)
+    assert gate.blocked is True
+    assert PrefsStore.load().monitor_source == "c5"
+
+
+def test_c5_gate_checks_alternative_even_if_selected_probe_raises(tmp_path, monkeypatch):
+    monkeypatch.setattr(PrefsStore, "_path", lambda: tmp_path / "prefs.json")
+    PrefsStore.save(Prefs(monitor_source="c5"))
+    from flint.ui.monitor_source_gate import MonitorSourceGate
+
+    class BrokenC5Hal(_FakeHal):
+        def wifi_c5_ready(self):
+            raise RuntimeError("serial port unavailable")
+
+    class BrokenC5Ctx:
+        hal = BrokenC5Hal(monitor_iface=None, nexmon_fw_active=True)
+
+    gate = MonitorSourceGate()
+    gate.check(BrokenC5Ctx())
+
+    assert _wait_for(lambda: gate._available is False and gate._checking is False)
+    assert gate.alternate_available is True
+    assert gate.blocked is True
+
+
+def test_render_dispatches_to_render_no_monitor_for_c5(tmp_path, monkeypatch):
+    from PIL import Image
+    from flint.display.config import ScaledDraw
+    from flint.ui.theme import Theme
+
+    monkeypatch.setattr(PrefsStore, "_path", lambda: tmp_path / "prefs.json")
+    PrefsStore.save(Prefs(monitor_source="c5"))
+    from flint.ui.monitor_source_gate import MonitorSourceGate
+
+    gate = MonitorSourceGate()
+    img = Image.new("RGB", (320, 170))
+    draw = ScaledDraw(img)
+    gate.render(draw, img, Theme())  # must not raise
 
 
 def test_render_passes_alternative_availability_to_selected_source_message(

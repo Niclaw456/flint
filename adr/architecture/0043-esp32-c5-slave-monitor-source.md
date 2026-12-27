@@ -163,14 +163,49 @@ can now be set to `"c5"` entirely from the device's own Settings screen —
 no `prefs.json` editing required (see "Known gaps" for what this still
 doesn't close).
 
+**MonitorSourceGate fix.** Found on real hardware: selecting `"c5"` as the
+source and confirming it "detected" on the Settings → Monitor screen was
+not enough to actually unblock a tool — `flint/ui/monitor_source_gate.py`'s
+`MonitorSourceGate` (the shared live-readiness gate used by Device Finder,
+Beacon Monitor, Evil Twin Detect, Human Detector, MAC Tracker, Multi-SSID
+Tracker, Probe Scan, Packet Monitor and Pwnagotchi) only ever had a 2-way
+`"onboard"`/else branch in its background probe — with `"c5"` selected, it
+fell into the `else` branch and checked `wifi_monitor_iface()` (a USB
+dongle!), so every one of those tools stayed stuck showing "Connect a
+dongle" no matter how ready the C5 slave was. `monitor_source_ready()` and
+`enter_monitor_mode()`/`exit_monitor_mode()` in `tools/wifi/_iface.py`
+already had the correct 3-way logic — only this one gate's probe had been
+missed. Fixed by adding the same `elif source == "c5":
+ctx.hal.wifi_c5_ready()` branch there.
+
 ## Consequences
 
-- A user can run Device Finder, Beacon Monitor, Evil Twin Detect, probe
-  scanning, packet-rate ticking, and EAPOL capture/injection against an
-  ESP32-C5 slave exactly as they would a USB dongle or onboard nexmon, once
-  `monitor_source` is set to `"c5"` — now selectable directly in Settings →
-  Monitor Setup, cycling `dongle` → `onboard` → `c5` (see gaps for what's
-  still missing).
+- A user can run Device Finder, Beacon Monitor, Evil Twin Detect, Human
+  Detector, MAC Tracker, Multi-SSID Tracker, Probe Scan and Packet Monitor
+  against an ESP32-C5 slave exactly as they would a USB dongle or onboard
+  nexmon, once `monitor_source` is set to `"c5"` — now selectable directly
+  in Settings → Monitor Setup, cycling `dongle` → `onboard` → `c5` (see
+  gaps for what's still missing). These are the tools gated by
+  `MonitorSourceGate`/`monitor_source_ready()`, all purely passive
+  (listen-only) over scapy/the HAL, with no real binary needing a kernel
+  netdev underneath.
+- **Correction to an earlier claim in this ADR:** "EAPOL capture/injection"
+  does *not* currently work over c5, despite `ctx.hal.sniff_eapol()` itself
+  supporting it. `tools/wifi/eapol_inject.py` is gated by `MonitorGate`
+  (dongle-only, by original design predating c5 — its deauth-to-trigger-a-
+  handshake step needs real packet injection), so the whole tool stays
+  gated on a USB dongle even though its *capture* half could use c5 today.
+  Splitting capture from injection so c5 can at least do the passive half
+  is tracked as a known gap (#9) rather than done here.
+- Several other tools are, and will likely remain, dongle-only regardless
+  of this ADR: `wifi_deauth.py`, `beacon_spam.py`, the older `evil_twin.py`
+  (distinct from Evil Twin *Detect*), `wps_attack.py`, `station_scan.py`
+  (wraps `airodump-ng`) and `handshake_capture.py` all spawn a real Linux
+  binary that needs an actual kernel monitor-mode network interface —
+  something neither onboard nexmon's injection-less chip nor the C5 slave's
+  plain USB-serial link can provide. Selecting `"c5"` and opening one of
+  these still correctly shows "requires a USB Wi-Fi adapter" — that is not
+  a bug.
 - Pwnagotchi peer detection is explicitly unsupported over the C5 source.
 - A latent bug in beacon channel-IE parsing, which could have been silently
   breaking beacon capture entirely depending on the deployed scapy version,
@@ -217,6 +252,15 @@ doesn't close).
    documented API and examples, but this chip's actual behavior when asked
    to switch bands mid-sweep, or to transmit near a DFS boundary, has not
    been observed.
+9. **`eapol_inject.py` still gates on `MonitorGate` (dongle-only)**, so it
+   cannot use the C5 slave at all yet, even for its passive capture half —
+   see the "Correction" bullet under Consequences. `wifi_deauth.py`,
+   `beacon_spam.py`, `evil_twin.py`, `wps_attack.py`, `station_scan.py` and
+   `handshake_capture.py` are dongle-only by design (they spawn a real
+   injection/capture binary that needs a kernel netdev) and are not
+   expected to ever gain a c5 path without much larger work wiring the C5
+   firmware's own `DEAUTH`/`TX` serial commands up as a replacement for
+   that binary.
 
 ## Amendment: 5GHz support
 

@@ -10,11 +10,15 @@ from flint.ui.nexmon_unavailable import render_no_nexmon
 
 
 class MonitorSourceGate:
-    """Live check gated by the user's Monitor Setup preference (dongle vs. onboard).
+    """Live check gated by the user's Monitor Setup preference (dongle,
+    onboard, or the ESP32-C5 slave — ADR-0043).
 
-    For the 8 tools that work over either interface (see issue #299): checks
-    USB-dongle presence when Prefs.monitor_source == "dongle" (the default),
-    or nexmon firmware readiness on the onboard chip when "onboard". Mirrors
+    For the tools that work over any of these three interfaces (see issue
+    #299, extended for c5): checks USB-dongle presence when
+    Prefs.monitor_source == "dongle" (the default), nexmon firmware
+    readiness on the onboard chip when "onboard", or the C5 slave's live
+    serial link when "c5" (ctx.hal.wifi_c5_ready() — the same check
+    monitor_source_ready() in tools/wifi/_iface.py uses). Mirrors
     MonitorGate/NexmonGate's check/blocked/on_key/render shape so a tool can
     swap one for the other with no other changes.
 
@@ -57,6 +61,8 @@ class MonitorSourceGate:
             try:
                 if source == "onboard":
                     available = bool(ctx.hal.wifi_nexmon_fw_active())
+                elif source == "c5":
+                    available = bool(ctx.hal.wifi_c5_ready())
                 else:
                     available = ctx.hal.wifi_monitor_iface() is not None
             except Exception:
@@ -66,6 +72,10 @@ class MonitorSourceGate:
                 if source == "onboard":
                     alternate_available = ctx.hal.wifi_monitor_iface() is not None
                 else:
+                    # For both "dongle" and "c5", onboard nexmon is the most
+                    # useful alternate to suggest — the only other
+                    # always-built-in option, same as the pre-c5 "dongle"
+                    # behavior.
                     alternate_available = bool(ctx.hal.wifi_nexmon_fw_active())
             except Exception:
                 alternate_available = False
