@@ -1,13 +1,13 @@
 {
-  "title": "Flint",
-  "summary": "Offensive security firmware for M5Stack CardputerZero",
+  "title": "ZeroFlint",
+  "summary": "Offensive security firmware for M5Stack CardputerZero (fork of flint)",
   "categories": ["Security", "Utilities"],
   "author": {
-    "github": "flintdevices",
-    "display_name": "Flint Devices"
+    "github": "Niclaw456",
+    "display_name": "Nicolo Lopez"
   },
   "license": "MIT",
-  "source_repo": "https://github.com/flintdevices/flint",
+  "source_repo": "https://github.com/Niclaw456/flint",
   "icon": "flint.png",
   "screenshots": [
     "screenshots/00_home.png",

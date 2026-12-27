@@ -1,6 +1,6 @@
 {
-  "app_name": "Flint",
-  "package_name": "flint",
+  "app_name": "ZeroFlint",
+  "package_name": "zeroflint",
   "version": "0.0.0",
   "store": {
     "summary": "Offensive security toolkit for the CardputerZero: Wi-Fi, BLE, IR, RF & more.",
@@ -16,10 +16,10 @@
       "docs/screenshots/store/20_codegotchi.png"
     ],
     "license": "MIT",
-    "source_repo": "https://github.com/flintdevices/flint",
+    "source_repo": "https://github.com/Niclaw456/flint",
     "author": {
-      "github": "flintdevices",
-      "display_name": "Flint Devices"
+      "github": "Niclaw456",
+      "display_name": "Nicolo Lopez"
     },
     "permissions": {
       "camera": false,
@@ -30,6 +30,6 @@
       "background_service": false,
       "external_display": false
     },
-    "share_code": "FLNT"
+    "share_code": "ZFLT"
   }
 }

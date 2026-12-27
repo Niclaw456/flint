@@ -1,8 +1,10 @@
-Package: flint
+Package: zeroflint
 Version: __VERSION__
 Architecture: all
-Maintainer: Flint Devices <contact@flintdevices.io>
-Description: Offensive security firmware for M5Stack CardputerZero
+Maintainer: Nicolo Lopez <Niclaw456@users.noreply.github.com>
+Conflicts: flint
+Replaces: flint
+Description: ZeroFlint - offensive security firmware for M5Stack CardputerZero (fork of flint)
 Depends: python3 (>= 3.11), python3-pip, python3-venv,
  python3-pil, python3-pygame, python3-numpy,
  python3-evdev, python3-yaml, python3-setuptools,

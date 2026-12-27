@@ -6,6 +6,13 @@ See [docs/releasing.md](docs/releasing.md) for how to generate entries.
 
 ---
 
+## [0.0.91] - 2026-12-27
+
+### Packaging
+- **Changed:** This build is now its own app, **ZeroFlint**, with its own package name and store identity (pointing at this fork's repo) instead of sharing "flint" with the upstream project. That means the CardputerZero store will no longer auto-update over your build and wipe your changes. It installs to the same location as before, so your saved data and settings are kept; installing it cleanly replaces an existing "flint" install.
+
+---
+
 ## [0.0.90] - 2026-12-27
 
 ### Wi-Fi
