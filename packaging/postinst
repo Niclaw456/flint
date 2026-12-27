@@ -94,7 +94,12 @@ install -d -o "$TARGET_USER" -g "$TARGET_USER" -m 0755 /var/lib/flint
 # /dev/fb0 is root:video, /dev/input/event* are root:input — grant access so the
 # framebuffer display and evdev keyboard work for an unprivileged launch.
 # gpio group is required for RPi.GPIO on e-ink targets (Waveshare HAT via SPI).
-for grp in video input tty gpio; do
+# dialout group is required for /dev/ttyACM*/ttyUSB* access — the ESP32-C5
+# slave monitor source (ADR-0043) talks to the board over plain USB-serial,
+# and those device nodes are group "dialout" (not "tty") on Debian/Raspberry
+# Pi OS, the same as any other USB-serial board (an Arduino, another ESP32
+# flashed over USB, etc).
+for grp in video input tty gpio dialout; do
   if getent group "$grp" >/dev/null; then
     usermod -aG "$grp" "$TARGET_USER" || true
   fi
