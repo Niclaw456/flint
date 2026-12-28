@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flint VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-28 10:11+0800\n"
+"POT-Creation-Date: 2026-12-28 12:15+0800\n"
 "PO-Revision-Date: 2026-12-16 11:01-0300\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ko_KR\n"
@@ -2510,6 +2510,10 @@ msgstr "주파수 분석기"
 msgid "Frequency: {freq:.2f} MHz"
 msgstr "주파수: {freq:.2f} MHz"
 
+#, python-brace-format
+msgid "Full log: {path}"
+msgstr "전체 로그: {path}"
+
 msgid "GAME OVER"
 msgstr "게임 오버"
 
@@ -4477,6 +4481,9 @@ msgstr "재시도 횟수"
 
 msgid "Retry"
 msgstr "재시도"
+
+msgid "Retrying (no-stub)... do not unplug."
+msgstr "재시도 (no-stub)... 뽑지 마세요."
 
 msgid "Revert"
 msgstr "되돌리기"

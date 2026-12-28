@@ -75,6 +75,21 @@ def _esptool_available() -> bool:
     return importlib.util.find_spec("esptool") is not None
 
 
+def _wrap(text: str, width: int) -> "list[str]":
+    """Greedy word-wrap so a long esptool error reads across several lines."""
+    out: "list[str]" = []
+    line = ""
+    for word in text.split():
+        if line and len(line) + 1 + len(word) > width:
+            out.append(line)
+            line = word
+        else:
+            line = f"{line} {word}".strip()
+    if line:
+        out.append(line)
+    return out or [""]
+
+
 @flint_tool
 class C5FlasherTool:
     id = "c5_flasher"
@@ -105,6 +120,7 @@ ESC     Exit (disabled while flashing)
         self._pct = 0
         self._last_line = ""
         self._error: "str | None" = None
+        self._attempt = 0
         self._worker: "threading.Thread | None" = None
 
     def init(self, ctx: Any) -> None:
@@ -156,39 +172,78 @@ ESC     Exit (disabled while flashing)
         self._worker = threading.Thread(target=self._flash_worker, args=(self._ports[0], self._fw), daemon=True)
         self._worker.start()
 
-    def _flash_worker(self, port: str, fw_path: str) -> None:
-        argv = [
-            sys.executable, "-m", "esptool",
-            "--chip", "esp32c5",
-            "--port", port,
-            "--baud", "460800",
-            "write_flash", "0x0", fw_path,
-        ]
+    # Flash attempts, tried in order until one succeeds. "Packet content
+    # transfer stopped" on the C5's USB-Serial/JTAG is a transfer-stability
+    # issue, so: a conservative baud (the USB link ignores it anyway, but it
+    # avoids esptool's baud-change step), explicit reset, extra connect
+    # attempts — and a no-stub fallback in case the flasher-stub upload is what
+    # drops. The full esptool output of every attempt is written to the log
+    # file so a failure can be diagnosed from the exact message.
+    _FLASH_ATTEMPTS: "tuple[tuple[str, list[str]], ...]" = (
+        ("default", []),
+        ("no-stub", ["--no-stub"]),
+    )
+    _LOG_PATH = os.path.expanduser("~/c5-flash.log")
 
-        def _on_line(line: str) -> None:
-            stripped = line.strip()
-            if not stripped:
-                return
-            self._last_line = stripped[:46]
-            m = _PCT_RE.search(stripped)
-            if m:
-                self._pct = max(self._pct, min(100, int(m.group(1))))
-            if "error" in stripped.lower() or "fatal" in stripped.lower():
-                self._error = stripped[:46]
+    def _flash_worker(self, port: str, fw_path: str) -> None:
+        full_log: list[str] = []
+
+        def _run(extra: "list[str]") -> int:
+            self._pct = 0
+            argv = [
+                sys.executable, "-m", "esptool",
+                "--chip", "esp32c5",
+                "--port", port,
+                "--baud", "115200",
+                "--before", "default_reset",
+                "--after", "hard_reset",
+                "--connect-attempts", "5",
+                *extra,
+                "write_flash", "0x0", fw_path,
+            ]
+
+            def _on_line(line: str) -> None:
+                stripped = line.strip()
+                if not stripped:
+                    return
+                full_log.append(stripped)
+                self._last_line = stripped[:46]
+                m = _PCT_RE.search(stripped)
+                if m:
+                    self._pct = max(self._pct, min(100, int(m.group(1))))
+
+            # stop_flag stays False on purpose — never interrupt a write.
+            return self._ctx.hal.sys_spawn(argv, _on_line, lambda: False)
+
+        code = -1
+        err_line: "str | None" = None
+        for i, (label, extra) in enumerate(self._FLASH_ATTEMPTS, start=1):
+            self._attempt = i
+            self._error = None
+            full_log.append(f"=== attempt {i}/{len(self._FLASH_ATTEMPTS)} ({label}) ===")
+            try:
+                code = _run(extra)
+            except Exception as exc:
+                full_log.append(f"exception: {exc}")
+                err_line = str(exc)
+                code = -1
+            if code == 0:
+                break
+            # Remember the first fatal line for the on-screen message.
+            err_line = next((ln for ln in reversed(full_log)
+                             if "error" in ln.lower() or "fatal" in ln.lower()), err_line)
 
         try:
-            # stop_flag stays False on purpose — never interrupt a write.
-            code = self._ctx.hal.sys_spawn(argv, _on_line, lambda: False)
-        except Exception as exc:
-            self._error = str(exc)[:46]
-            self._state = "error"
-            return
-        if code == 0 and self._error is None:
+            with open(self._LOG_PATH, "w") as fh:
+                fh.write("\n".join(full_log) + "\n")
+        except OSError:
+            pass
+
+        if code == 0:
             self._pct = 100
             self._state = "done"
         else:
-            if self._error is None:
-                self._error = self._last_line or tr("esptool exit {code}").format(code=code)
+            self._error = err_line or tr("esptool exit {code}").format(code=code)
             self._state = "error"
 
     # -- rendering --------------------------------------------------------
@@ -210,7 +265,11 @@ ESC     Exit (disabled while flashing)
             return
         if self._state == "error":
             c.text((_PAD_X, y), tr("Flash failed:"), fill=ERROR, font=font)
-            c.text((_PAD_X, y + 15), (self._error or "")[:46], fill=_t.fg, font=font)
+            yy = y + 15
+            for line in _wrap(self._error or "", 44)[:3]:
+                c.text((_PAD_X, yy), line, fill=_t.fg, font=font)
+                yy += 13
+            c.text((_PAD_X, yy + 2), tr("Full log: {path}").format(path=self._LOG_PATH), fill=_t.muted, font=font)
             render_key_hints(c, img, [("OK", tr("Retry")), ("ESC", tr("Exit"))], text_color=_t.muted)
             return
 
@@ -233,7 +292,10 @@ ESC     Exit (disabled while flashing)
         render_key_hints(c, img, [("OK", tr("Flash")), ("ESC", tr("Exit"))], text_color=_t.muted)
 
     def _render_flashing(self, c: ScaledDraw, img, _t: Theme, font, y: int) -> None:
-        c.text((_PAD_X, y), tr("Flashing... do not unplug."), fill=INFO, font=font)
+        label = tr("Flashing... do not unplug.")
+        if self._attempt > 1:
+            label = tr("Retrying (no-stub)... do not unplug.")
+        c.text((_PAD_X, y), label, fill=INFO, font=font)
         ProgressBar(fraction=self._pct / 100.0).render(c, img, (_PAD_X, y + 20, img.width - 2 * _PAD_X, 8))
         c.text((_PAD_X, y + 34), tr("{pct}%").format(pct=self._pct), fill=_t.fg, font=font)
         if self._last_line:

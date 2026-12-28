@@ -151,3 +151,31 @@ def test_disconnects_link_before_flashing(tool, ctx, monkeypatch, tmp_path):
     tool._worker.join(timeout=5)
     disc.assert_called_once()   # frees the serial port for esptool
     tool.deinit(ctx)
+
+
+def test_falls_back_to_no_stub_on_first_failure(tool, ctx, monkeypatch, tmp_path):
+    fw = tmp_path / "c5-slave.bin"
+    fw.write_bytes(b"\x00" * 16)
+    monkeypatch.setattr(c5_flasher, "_resolve_firmware", lambda: (str(fw), "bundled"))
+    monkeypatch.setattr(c5_flasher, "_esptool_available", lambda: True)
+    monkeypatch.setattr(C5FlasherTool, "_LOG_PATH", str(tmp_path / "flash.log"))
+
+    calls = []
+
+    def fake_spawn(argv, on_line, stop_flag):
+        calls.append(argv)
+        if len(calls) == 1:
+            on_line("A fatal error occurred: Packet content transfer stopped")
+            return 2
+        on_line("Hash of data verified.")
+        return 0
+
+    monkeypatch.setattr(ctx.hal, "sys_spawn", fake_spawn)
+    tool.init(ctx)
+    tool.on_key(ctx, "OK")
+    tool._worker.join(timeout=5)
+    assert tool._state == "done"              # second attempt succeeded
+    assert len(calls) == 2
+    assert "--no-stub" not in calls[0]        # attempt 1: with stub
+    assert "--no-stub" in calls[1]            # attempt 2: no-stub fallback
+    tool.deinit(ctx)

@@ -6,6 +6,13 @@ See [docs/releasing.md](docs/releasing.md) for how to generate entries.
 
 ---
 
+## [0.0.98] - 2026-12-28
+
+### Fixed
+- **C5 Flasher is more robust and now logs failures.** Some C5 boards hit a serial-transfer error ("Packet content transfer stopped") partway through flashing over USB. The flasher now uses a more conservative, resilient flash sequence (steady baud, explicit reset, extra connect attempts) and automatically retries once in no-stub mode if the first pass drops. It also writes the full flashing log to `~/c5-flash.log` and shows more of the error on screen, so a stubborn failure can be diagnosed from the exact message.
+
+---
+
 ## [0.0.97] - 2026-12-28
 
 ### Fixed

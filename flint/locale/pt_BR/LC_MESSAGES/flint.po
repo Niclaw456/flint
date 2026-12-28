@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  flint\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-28 10:11+0800\n"
+"POT-Creation-Date: 2026-12-28 12:15+0800\n"
 "PO-Revision-Date: 2026-12-15 14:49-0300\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: pt_BR\n"
@@ -2705,6 +2705,10 @@ msgstr "Freq Analyzer"
 msgid "Frequency: {freq:.2f} MHz"
 msgstr "Frequência: {freq:.2f} MHz"
 
+#, python-brace-format
+msgid "Full log: {path}"
+msgstr "Log completo: {path}"
+
 # | msgid "APP VER"
 msgid "GAME OVER"
 msgstr "FIM DE JOGO"
@@ -4834,6 +4838,9 @@ msgstr "Tentativas"
 
 msgid "Retry"
 msgstr "Tentar"
+
+msgid "Retrying (no-stub)... do not unplug."
+msgstr "Tentando (no-stub)... não desconecte."
 
 # | msgid "Resolve"
 msgid "Revert"
