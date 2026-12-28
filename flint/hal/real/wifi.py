@@ -1220,6 +1220,24 @@ class RealWifiHAL(WifiPort):
         if not reply.startswith("OK"):
             raise FlintHWUnavailableError(f"C5 slave rejected STOP: {reply}")
 
+    def c5_flash_ports(self) -> list[str]:
+        # An ESP32-C5's built-in USB-Serial/JTAG enumerates under Espressif's
+        # USB vendor id (0x303A); that's what esptool will talk to. Prefer VID
+        # matching; fall back to raw /dev/ttyACM* if the kernel didn't expose a
+        # VID for the JTAG interface.
+        ports: list[str] = []
+        try:
+            from serial.tools import list_ports
+            for p in list_ports.comports():
+                if getattr(p, "vid", None) == 0x303A:
+                    ports.append(p.device)
+        except Exception:
+            pass
+        if not ports:
+            import glob
+            ports = sorted(glob.glob("/dev/ttyACM*"))
+        return ports
+
     def _c5_require_link(self) -> C5Link:
         with self._c5_lock:
             if self._c5 is None:

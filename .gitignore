@@ -158,3 +158,7 @@ Thumbs.db
 # Local symlink to Claude Code project memory
 /.claude/memory
 /.codex/config.toml
+
+# CI-built bundled C5 firmware (see flint/resources/README.md)
+flint/resources/c5-slave.bin
+flint/resources/c5-slave.version

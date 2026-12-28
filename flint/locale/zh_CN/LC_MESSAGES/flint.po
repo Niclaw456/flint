@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flint VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-28 01:08+0800\n"
+"POT-Creation-Date: 2026-12-28 10:11+0800\n"
 "PO-Revision-Date: 2026-12-16 11:01-0300\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_Hans_CN\n"
@@ -117,6 +117,10 @@ msgstr "  [已截断]"
 #, python-brace-format
 msgid "  heard x{n}"
 msgstr "  已收到 x{n}"
+
+#, python-brace-format
+msgid " v{v}"
+msgstr " v{v}"
 
 msgid "! Tool Error"
 msgstr "! 工具错误"
@@ -1050,6 +1054,16 @@ msgstr "忙碌"
 #, python-brace-format
 msgid "Button {count}"
 msgstr "按钮 {count}"
+
+msgid "C5 FLASHER"
+msgstr "C5 FLASHER"
+
+msgid "C5 Flasher"
+msgstr "C5 Flasher"
+
+#, python-brace-format
+msgid "C5 found: {port}"
+msgstr "发现 C5：{port}"
 
 msgid "CALIBRATING..."
 msgstr "校准中…"
@@ -2023,6 +2037,9 @@ msgstr "下载中…"
 msgid "Drop"
 msgstr "丢弃"
 
+msgid "Drop c5-slave.bin in home or /boot."
+msgstr "将 c5-slave.bin 放到 home 或 /boot。"
+
 msgid "Dummy"
 msgstr "占位"
 
@@ -2362,11 +2379,41 @@ msgid ""
 "it."
 msgstr "固件已复制，但设备尚未重启。请立即重启以加载固件。"
 
+msgid "Firmware flashed."
+msgstr "固件已烧录。"
+
+#, python-brace-format
+msgid "Firmware: {src}{ver}"
+msgstr "固件：{src}{ver}"
+
 msgid "First TTL"
 msgstr "起始 TTL"
 
 msgid "First socat address (e.g. TCP-LISTEN:4444,reuseaddr)"
 msgstr "第一个 socat 地址（例如 TCP-LISTEN:4444,reuseaddr）"
+
+msgid "Flash"
+msgstr "烧录"
+
+msgid "Flash failed:"
+msgstr "烧录失败："
+
+msgid ""
+"Flashes the ESP32-C5 slave firmware over USB.\n"
+"\n"
+"Plug the C5 into the Cardputer's USB port, then press OK to flash the\n"
+"firmware that ships with this app. No PC or PlatformIO needed.\n"
+"\n"
+"During development you can also flash your own build: drop a file named\n"
+"c5-slave.bin in your home folder or /boot and it will be used instead.\n"
+"\n"
+"# Controls\n"
+"OK      Detect / Flash / Done\n"
+"ESC     Exit (disabled while flashing)\n"
+msgstr ""
+
+msgid "Flashing... do not unplug."
+msgstr "正在烧录…请勿拔出。"
 
 msgid ""
 "Floods nearby devices with Bluetooth Low Energy advertisement packets.\n"
@@ -3391,6 +3438,9 @@ msgstr "不解析 DNS"
 msgid "No Dups"
 msgstr "无重复"
 
+msgid "No ESP32-C5 detected."
+msgstr "未检测到 ESP32-C5。"
+
 msgid "No Fail"
 msgstr "不显示失败"
 
@@ -3447,6 +3497,9 @@ msgstr "未选择设备"
 
 msgid "No devices connected to this network yet"
 msgstr "尚无设备连接到此网络"
+
+msgid "No firmware bundled."
+msgstr "未捆绑固件。"
 
 msgid "No frames captured"
 msgstr "未捕获到帧"
@@ -3933,6 +3986,9 @@ msgstr "明文"
 msgid "Platform"
 msgstr "平台"
 
+msgid "Plug it into USB, then rescan."
+msgstr "插入 USB 后重新扫描。"
+
 msgid "Point at the device,"
 msgstr "对准设备，"
 
@@ -3999,6 +4055,9 @@ msgstr "靠近读卡器。"
 
 msgid "Press OK to download the community payload library."
 msgstr "按 OK 下载社区载荷库。"
+
+msgid "Press OK to flash the C5."
+msgstr "按 OK 烧录 C5。"
 
 msgid "Press OK to scan."
 msgstr "按 OK 扫描。"
@@ -5313,6 +5372,9 @@ msgstr "文本："
 msgid "That brand has no codes."
 msgstr "该品牌没有可用代码。"
 
+msgid "The C5 is ready to use."
+msgstr "C5 已就绪。"
+
 msgid "The IR receiver may be off or not wired."
 msgstr "红外接收器可能未开启或未接线。"
 
@@ -5825,6 +5887,9 @@ msgstr "浏览"
 msgid "build, then reboots automatically."
 msgstr "构建，然后自动重启。"
 
+msgid "bundled"
+msgstr "已捆绑"
+
 msgid "button name must not be empty"
 msgstr "按钮名称不能为空"
 
@@ -5882,6 +5947,13 @@ msgstr "错误"
 #, python-brace-format
 msgid "error: {value}"
 msgstr "错误：{value}"
+
+#, python-brace-format
+msgid "esptool exit {code}"
+msgstr "esptool 退出 {code}"
+
+msgid "esptool is not installed on this device"
+msgstr "此设备未安装 esptool"
 
 msgid "firmware copied — reboot to activate"
 msgstr "固件已复制 — 重启以激活"
@@ -6197,6 +6269,10 @@ msgstr "{n} 个脉冲"
 #, python-brace-format
 msgid "{n}s left"
 msgstr "剩余 {n} 秒"
+
+#, python-brace-format
+msgid "{pct}%"
+msgstr "{pct}%"
 
 #, python-brace-format
 msgid "{reads} reads · {writes} writes"

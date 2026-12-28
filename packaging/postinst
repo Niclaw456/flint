@@ -100,6 +100,15 @@ if ! "$VENV/bin/python" -c "import serial" >> "$INSTALL_LOG" 2>&1; then
     || printf '%s WARN: could not install pyserial; run `sudo apt install python3-serial` to enable the ESP32-C5 USB monitor source\n' "$(date -u +%T)" >> "$INSTALL_LOG"
 fi
 
+# The C5 Flasher tool (Settings -> C5 Flasher) shells out to esptool to write
+# the ESP32-C5 firmware over USB. esptool is pure Python (needs pyserial, above)
+# so it installs quickly and is guarded so a failure never aborts the install.
+if ! "$VENV/bin/python" -c "import esptool" >> "$INSTALL_LOG" 2>&1; then
+  printf '%s esptool not importable — installing into venv for the C5 Flasher\n' "$(date -u +%T)" >> "$INSTALL_LOG"
+  "$VENV/bin/pip" install --quiet esptool >> "$INSTALL_LOG" 2>&1 \
+    || printf '%s WARN: could not install esptool; the C5 Flasher tool will be unavailable until `sudo %s/bin/pip install esptool`\n' "$(date -u +%T)" "$VENV" >> "$INSTALL_LOG"
+fi
+
 if $IS_TTY; then
   printf '  Done. Log: %s\n' "$INSTALL_LOG"
 fi

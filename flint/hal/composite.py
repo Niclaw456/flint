@@ -90,6 +90,7 @@ class CompositeHAL(FlintHAL):
     def wifi_c5_start_beacon_spam(self, ssids: "list[str]") -> None:         return self._wifi.c5_start_beacon_spam(ssids)
     def wifi_c5_beacon_count(self) -> "int | None":                         return self._wifi.c5_beacon_count()
     def wifi_c5_stop_beacon_spam(self) -> None:                             return self._wifi.c5_stop_beacon_spam()
+    def wifi_c5_flash_ports(self) -> "list[str]":                           return self._wifi.c5_flash_ports()
 
     # Bluetooth
     def bt_scan(self):                                                     return self._bt.scan()

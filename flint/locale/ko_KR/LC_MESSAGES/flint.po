@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flint VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-28 01:08+0800\n"
+"POT-Creation-Date: 2026-12-28 10:11+0800\n"
 "PO-Revision-Date: 2026-12-16 11:01-0300\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ko_KR\n"
@@ -117,6 +117,10 @@ msgstr "  [잘림]"
 #, python-brace-format
 msgid "  heard x{n}"
 msgstr "  x{n}회 수신"
+
+#, python-brace-format
+msgid " v{v}"
+msgstr " v{v}"
 
 msgid "! Tool Error"
 msgstr "! 도구 오류"
@@ -1063,6 +1067,16 @@ msgstr "사용 중"
 #, python-brace-format
 msgid "Button {count}"
 msgstr "버튼 {count}"
+
+msgid "C5 FLASHER"
+msgstr "C5 FLASHER"
+
+msgid "C5 Flasher"
+msgstr "C5 Flasher"
+
+#, python-brace-format
+msgid "C5 found: {port}"
+msgstr "C5 발견: {port}"
 
 msgid "CALIBRATING..."
 msgstr "보정 중..."
@@ -2038,6 +2052,9 @@ msgstr "다운로드 중..."
 msgid "Drop"
 msgstr "드롭"
 
+msgid "Drop c5-slave.bin in home or /boot."
+msgstr "c5-slave.bin을 home 또는 /boot에 두세요."
+
 msgid "Dummy"
 msgstr "더미"
 
@@ -2378,11 +2395,41 @@ msgid ""
 "it."
 msgstr "펌웨어는 복사되었지만 아직 재부팅되지 않았습니다. 지금 재부팅해 적용하세요."
 
+msgid "Firmware flashed."
+msgstr "펌웨어를 기록했습니다."
+
+#, python-brace-format
+msgid "Firmware: {src}{ver}"
+msgstr "펌웨어: {src}{ver}"
+
 msgid "First TTL"
 msgstr "시작 TTL"
 
 msgid "First socat address (e.g. TCP-LISTEN:4444,reuseaddr)"
 msgstr "첫 번째 socat 주소(예: TCP-LISTEN:4444,reuseaddr)"
+
+msgid "Flash"
+msgstr "기록"
+
+msgid "Flash failed:"
+msgstr "기록 실패:"
+
+msgid ""
+"Flashes the ESP32-C5 slave firmware over USB.\n"
+"\n"
+"Plug the C5 into the Cardputer's USB port, then press OK to flash the\n"
+"firmware that ships with this app. No PC or PlatformIO needed.\n"
+"\n"
+"During development you can also flash your own build: drop a file named\n"
+"c5-slave.bin in your home folder or /boot and it will be used instead.\n"
+"\n"
+"# Controls\n"
+"OK      Detect / Flash / Done\n"
+"ESC     Exit (disabled while flashing)\n"
+msgstr ""
+
+msgid "Flashing... do not unplug."
+msgstr "기록 중... 뽑지 마세요."
 
 msgid ""
 "Floods nearby devices with Bluetooth Low Energy advertisement packets.\n"
@@ -3408,6 +3455,9 @@ msgstr "DNS 조회 안 함"
 msgid "No Dups"
 msgstr "중복 없음"
 
+msgid "No ESP32-C5 detected."
+msgstr "ESP32-C5가 감지되지 않음."
+
 msgid "No Fail"
 msgstr "실패 표시 안 함"
 
@@ -3464,6 +3514,9 @@ msgstr "선택한 장치 없음"
 
 msgid "No devices connected to this network yet"
 msgstr "아직 이 네트워크에 연결된 장치가 없습니다"
+
+msgid "No firmware bundled."
+msgstr "포함된 펌웨어 없음."
 
 msgid "No frames captured"
 msgstr "캡처된 프레임 없음"
@@ -3950,6 +4003,9 @@ msgstr "평문"
 msgid "Platform"
 msgstr "플랫폼"
 
+msgid "Plug it into USB, then rescan."
+msgstr "USB에 연결 후 다시 검색하세요."
+
 msgid "Point at the device,"
 msgstr "장치를 겨누세요,"
 
@@ -4016,6 +4072,9 @@ msgstr "리더기에 가져다 대세요."
 
 msgid "Press OK to download the community payload library."
 msgstr "OK를 눌러 커뮤니티 페이로드 라이브러리를 다운로드하세요."
+
+msgid "Press OK to flash the C5."
+msgstr "OK를 눌러 C5를 기록하세요."
 
 msgid "Press OK to scan."
 msgstr "OK를 눌러 스캔하세요."
@@ -5335,6 +5394,9 @@ msgstr "텍스트:"
 msgid "That brand has no codes."
 msgstr "해당 브랜드에는 코드가 없습니다."
 
+msgid "The C5 is ready to use."
+msgstr "C5를 사용할 준비가 되었습니다."
+
 msgid "The IR receiver may be off or not wired."
 msgstr "IR 수신기가 꺼져 있거나 배선되지 않았을 수 있습니다."
 
@@ -5847,6 +5909,9 @@ msgstr "탐색"
 msgid "build, then reboots automatically."
 msgstr "빌드한 뒤 자동으로 재부팅합니다."
 
+msgid "bundled"
+msgstr "포함됨"
+
 msgid "button name must not be empty"
 msgstr "버튼 이름은 비워둘 수 없습니다"
 
@@ -5904,6 +5969,13 @@ msgstr "오류"
 #, python-brace-format
 msgid "error: {value}"
 msgstr "오류: {value}"
+
+#, python-brace-format
+msgid "esptool exit {code}"
+msgstr "esptool 종료 {code}"
+
+msgid "esptool is not installed on this device"
+msgstr "이 기기에 esptool이 설치되지 않음"
 
 msgid "firmware copied — reboot to activate"
 msgstr "펌웨어 복사됨 — 활성화하려면 재부팅"
@@ -6219,6 +6291,10 @@ msgstr "펄스 {n}개"
 #, python-brace-format
 msgid "{n}s left"
 msgstr "{n}초 남음"
+
+#, python-brace-format
+msgid "{pct}%"
+msgstr "{pct}%"
 
 #, python-brace-format
 msgid "{reads} reads · {writes} writes"

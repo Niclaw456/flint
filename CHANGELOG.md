@@ -6,6 +6,13 @@ See [docs/releasing.md](docs/releasing.md) for how to generate entries.
 
 ---
 
+## [0.0.96] - 2026-12-28
+
+### System
+- **New:** A built-in **C5 Flasher** (Settings → C5 Flasher). Plug the ESP32-C5 into the Cardputer's USB, open the tool, and it detects the board and flashes the C5 slave firmware over USB with a progress bar — no PC or PlatformIO needed. It flashes the firmware bundled with the app; during development you can instead flash your own build by dropping a `c5-slave.bin` in your home folder or `/boot`. (The bundled firmware is built automatically by CI from `firmware/c5-slave/`.)
+
+---
+
 ## [0.0.95] - 2026-12-28
 
 ### Wi-Fi

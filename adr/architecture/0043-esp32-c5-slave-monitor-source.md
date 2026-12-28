@@ -922,3 +922,25 @@ The four tools pass their live count into tick() (len of beacons / probes /
 aps). The scanning progress bar now reflects "settling" (fills during quiet,
 dips when a new result resets the quiet timer) rather than a fixed countdown.
 OK/Skip still ends early. Covered by the rewritten `tests/test_scan_phase.py`.
+
+### Follow-up (0.0.96): on-device C5 Flasher + firmware in-repo
+
+To make C5 firmware updates painless (no PC/PlatformIO), the firmware source now
+lives in the flint repo at `firmware/c5-slave/` and a new System tool,
+`tools/system/c5_flasher.py`, flashes it over USB from the Cardputer itself:
+
+- Detection: `wifi_c5_flash_ports()` (HAL) lists Espressif USB-Serial/JTAG
+  devices (VID 0x303A), falling back to /dev/ttyACM*.
+- Flashing: a plain `python -m esptool --chip esp32c5 --port <p> write_flash
+  0x0 <bin>` via sys_spawn, with a progress bar parsed from esptool's "(NN %)".
+  The tool disconnects the C5 monitor link first to free the port, and ignores
+  keys mid-flash so a write can't be interrupted. esptool is added as a dep
+  (pyproject + a guarded postinst venv install).
+- Firmware image: a single merged `.bin` flashed at 0x0, built by
+  `.github/workflows/build-c5-firmware.yml` (and release.yml) using pioarduino +
+  `esptool merge_bin` (offsets from PlatformIO's flash_args when present), landed
+  at `flint/resources/c5-slave.bin` (gitignored; bundled into the .deb via the
+  existing `cp -r flint`). If absent, the flasher flashes a user-dropped
+  `~/c5-slave.bin` or `/boot/c5-slave.bin` instead.
+
+Covered by `tests/test_c5_flasher.py`.

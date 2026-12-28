@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  flint\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-28 01:08+0800\n"
+"POT-Creation-Date: 2026-12-28 10:11+0800\n"
 "PO-Revision-Date: 2026-12-15 14:49-0300\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: pt_BR\n"
@@ -116,6 +116,10 @@ msgstr "  [truncado]"
 #, python-brace-format
 msgid "  heard x{n}"
 msgstr "  ouvido x{n}"
+
+#, python-brace-format
+msgid " v{v}"
+msgstr " v{v}"
 
 msgid "! Tool Error"
 msgstr "! Erro na ferramenta"
@@ -1142,6 +1146,16 @@ msgstr "Ocupado"
 #, python-brace-format
 msgid "Button {count}"
 msgstr "Botão {count}"
+
+msgid "C5 FLASHER"
+msgstr "C5 FLASHER"
+
+msgid "C5 Flasher"
+msgstr "C5 Flasher"
+
+#, python-brace-format
+msgid "C5 found: {port}"
+msgstr "C5 encontrado: {port}"
 
 msgid "CALIBRATING..."
 msgstr "CALIBRANDO..."
@@ -2188,6 +2202,9 @@ msgstr "Baixando..."
 msgid "Drop"
 msgstr "Queda"
 
+msgid "Drop c5-slave.bin in home or /boot."
+msgstr "Coloque c5-slave.bin em home ou /boot."
+
 msgid "Dummy"
 msgstr "Dummy"
 
@@ -2555,11 +2572,55 @@ msgstr ""
 "Firmware copiado, mas o dispositivo ainda não reiniciou. Reinicie para "
 "carregá-lo."
 
+msgid "Firmware flashed."
+msgstr "Firmware gravado."
+
+#, python-brace-format
+msgid "Firmware: {src}{ver}"
+msgstr "Firmware: {src}{ver}"
+
 msgid "First TTL"
 msgstr "Primeiro TTL"
 
 msgid "First socat address (e.g. TCP-LISTEN:4444,reuseaddr)"
 msgstr "Primeiro endereço socat (ex.: TCP-LISTEN:4444,reuseaddr)"
+
+# | msgid "Blast"
+msgid "Flash"
+msgstr "Gravar"
+
+# | msgid "No Fail"
+msgid "Flash failed:"
+msgstr "Falha na gravação:"
+
+msgid ""
+"Flashes the ESP32-C5 slave firmware over USB.\n"
+"\n"
+"Plug the C5 into the Cardputer's USB port, then press OK to flash the\n"
+"firmware that ships with this app. No PC or PlatformIO needed.\n"
+"\n"
+"During development you can also flash your own build: drop a file named\n"
+"c5-slave.bin in your home folder or /boot and it will be used instead.\n"
+"\n"
+"# Controls\n"
+"OK      Detect / Flash / Done\n"
+"ESC     Exit (disabled while flashing)\n"
+msgstr ""
+"Grava o firmware do escravo ESP32-C5 via USB.\n"
+"\n"
+"Conecte o C5 na porta USB do Cardputer e pressione OK para gravar o\n"
+"firmware que vem com este app. Sem PC ou PlatformIO.\n"
+"\n"
+"Durante o desenvolvimento voce tambem pode gravar seu proprio build:\n"
+"coloque um arquivo chamado c5-slave.bin na pasta home ou em /boot e\n"
+"ele sera usado no lugar.\n"
+"\n"
+"# Controls\n"
+"OK      Detectar / Gravar / Concluir\n"
+"ESC     Sair (desativado durante a gravacao)\n"
+
+msgid "Flashing... do not unplug."
+msgstr "Gravando... não desconecte."
 
 msgid ""
 "Floods nearby devices with Bluetooth Low Energy advertisement packets.\n"
@@ -3685,6 +3746,9 @@ msgstr "Sem DNS"
 msgid "No Dups"
 msgstr "Sem duplicatas"
 
+msgid "No ESP32-C5 detected."
+msgstr "Nenhum ESP32-C5 detectado."
+
 msgid "No Fail"
 msgstr "Sem falha"
 
@@ -3745,6 +3809,9 @@ msgstr "Nenhum dispositivo selecionado"
 
 msgid "No devices connected to this network yet"
 msgstr "Ainda não há dispositivos conectados a esta rede"
+
+msgid "No firmware bundled."
+msgstr "Nenhum firmware incluído."
 
 msgid "No frames captured"
 msgstr "Nenhum quadro capturado"
@@ -4262,6 +4329,9 @@ msgstr "Simples"
 msgid "Platform"
 msgstr "Plataforma"
 
+msgid "Plug it into USB, then rescan."
+msgstr "Conecte no USB e verifique."
+
 msgid "Point at the device,"
 msgstr "Aponte para o aparelho,"
 
@@ -4330,6 +4400,9 @@ msgstr "Aproxime de um leitor."
 
 msgid "Press OK to download the community payload library."
 msgstr "Pressione OK para baixar a biblioteca comunitária de payloads."
+
+msgid "Press OK to flash the C5."
+msgstr "Pressione OK para gravar o C5."
 
 msgid "Press OK to scan."
 msgstr "Pressione OK para buscar."
@@ -5767,6 +5840,9 @@ msgstr "Texto:"
 msgid "That brand has no codes."
 msgstr "Essa marca não tem códigos."
 
+msgid "The C5 is ready to use."
+msgstr "O C5 está pronto para uso."
+
 msgid "The IR receiver may be off or not wired."
 msgstr "O receptor IR pode estar desligado ou desconectado."
 
@@ -6309,6 +6385,11 @@ msgstr "Navegar"
 msgid "build, then reboots automatically."
 msgstr "e reinicia automaticamente."
 
+# | msgid "Encoder"
+# | msgid "Send"
+msgid "bundled"
+msgstr "incluído"
+
 msgid "button name must not be empty"
 msgstr "O nome do botão não pode ficar vazio"
 
@@ -6370,6 +6451,13 @@ msgstr "erro"
 #, python-brace-format
 msgid "error: {value}"
 msgstr "erro: {value}"
+
+#, python-brace-format
+msgid "esptool exit {code}"
+msgstr "esptool saiu {code}"
+
+msgid "esptool is not installed on this device"
+msgstr "esptool não está instalado neste dispositivo"
 
 msgid "firmware copied — reboot to activate"
 msgstr "firmware copiado — reinicie para ativar"
@@ -6705,6 +6793,10 @@ msgstr "{n} pulsos"
 #, python-brace-format
 msgid "{n}s left"
 msgstr "restam {n}s"
+
+#, python-brace-format
+msgid "{pct}%"
+msgstr "{pct}%"
 
 #, python-brace-format
 msgid "{reads} reads · {writes} writes"

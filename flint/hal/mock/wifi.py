@@ -43,6 +43,7 @@ class MockWifiHAL(WifiPort):
         self._c5_beacon_running: bool = False
         self._c5_beacon_started_at: float = 0.0
         self._c5_beacon_names: "list[str]" = []
+        self._c5_flash_present: bool = True
         self._c5_link_mode: str = "usb"  # last link= passed to c5_connect()
 
     def scan(self) -> list[dict]:
@@ -355,3 +356,8 @@ class MockWifiHAL(WifiPort):
 
     def c5_stop_beacon_spam(self) -> None:
         self._c5_beacon_running = False
+
+    def c5_flash_ports(self) -> list[str]:
+        # Pretend a C5 is plugged in and ready to flash, so the flasher UI and
+        # its tests have something to detect.
+        return ["/dev/ttyACM0"] if self._c5_flash_present else []

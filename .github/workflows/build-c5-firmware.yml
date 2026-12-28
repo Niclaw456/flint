@@ -1,0 +1,73 @@
+name: Build C5 slave firmware
+
+# Builds the ESP32-C5 slave firmware (firmware/c5-slave) and produces a single
+# merged .bin that the on-device flasher (Settings -> C5 Flasher) writes at
+# offset 0x0. Uploaded as a workflow artifact; release.yml builds it into
+# flint/resources/c5-slave.bin so each ZeroFlint release bundles the matching
+# firmware.
+#
+# ESP32-C5 needs the community "pioarduino" platform (see firmware/c5-slave/
+# platformio.ini) — the official espressif32 platform doesn't support the chip
+# yet. The merge offsets come from PlatformIO's own flash_args when present, so
+# we don't hard-code chip offsets that could brick a board if wrong.
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: ["**"]
+    paths:
+      - "firmware/c5-slave/**"
+      - ".github/workflows/build-c5-firmware.yml"
+
+jobs:
+  build-firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install PlatformIO + esptool
+        run: |
+          python -m pip install --upgrade pip
+          pip install platformio esptool
+
+      - name: Build firmware
+        run: pio run -d firmware/c5-slave
+
+      - name: Merge into a single flashable image
+        run: |
+          set -e
+          BUILD_DIR="firmware/c5-slave/.pio/build/esp32-c5-devkitc-1"
+          mkdir -p flint/resources
+          OUT="$GITHUB_WORKSPACE/flint/resources/c5-slave.bin"
+          if [ -f "$BUILD_DIR/flash_args" ]; then
+            # Preferred: use the exact offsets PlatformIO computed for this board.
+            ( cd "$BUILD_DIR" && esptool --chip esp32c5 merge_bin -o "$OUT" "@flash_args" )
+          else
+            # Fallback: arduino-esp32 default layout for the C5 family.
+            ( cd "$BUILD_DIR" && esptool --chip esp32c5 merge_bin -o "$OUT" \
+                --flash_mode dio --flash_freq 80m --flash_size 4MB \
+                0x2000 bootloader.bin \
+                0x8000 partitions.bin \
+                0xe000 boot_app0.bin \
+                0x10000 firmware.bin )
+          fi
+          ls -l "$OUT"
+
+      - name: Record firmware version
+        run: |
+          grep -oE 'FW_VERSION = "[0-9]+"' firmware/c5-slave/src/main.cpp \
+            | grep -oE '[0-9]+' > flint/resources/c5-slave.version || true
+          cat flint/resources/c5-slave.version || true
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: c5-slave-firmware
+          path: |
+            flint/resources/c5-slave.bin
+            flint/resources/c5-slave.version

@@ -1,6 +1,6 @@
 [project]
 name = "flint"
-version = "0.0.95"
+version = "0.0.96"
 description = "Security research firmware for the M5Stack CardputerZero"
 license = "GPL-3.0-or-later"
 requires-python = ">=3.11"
@@ -15,6 +15,7 @@ dependencies = [
     "bleak",
     "scapy",
     "pyserial",
+    "esptool",
     "pyyaml",
     "quickjs",
     "numpy",

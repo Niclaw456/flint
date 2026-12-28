@@ -420,6 +420,15 @@ class FlintHAL(ABC):
         call even if none is running."""
         ...
 
+    @abstractmethod
+    def wifi_c5_flash_ports(self) -> "list[str]":
+        """Serial ports that look like an ESP32-C5 ready to be flashed (an
+        Espressif USB-Serial/JTAG device, VID 0x303A), for the on-device C5
+        Flasher. Returns an empty list if none is plugged in. Flashing itself is
+        a plain esptool subprocess (sys_spawn) — only detection lives in the HAL
+        so it can be mocked."""
+        ...
+
     # Bluetooth
     @abstractmethod
     def bt_scan(self) -> list[dict]: ...

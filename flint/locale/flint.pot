@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flint VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-28 01:08+0800\n"
+"POT-Creation-Date: 2026-12-28 10:11+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -115,6 +115,10 @@ msgstr ""
 
 #, python-brace-format
 msgid "  heard x{n}"
+msgstr ""
+
+#, python-brace-format
+msgid " v{v}"
 msgstr ""
 
 msgid "! Tool Error"
@@ -854,6 +858,16 @@ msgstr ""
 
 #, python-brace-format
 msgid "Button {count}"
+msgstr ""
+
+msgid "C5 FLASHER"
+msgstr ""
+
+msgid "C5 Flasher"
+msgstr ""
+
+#, python-brace-format
+msgid "C5 found: {port}"
 msgstr ""
 
 msgid "CALIBRATING..."
@@ -1650,6 +1664,9 @@ msgstr ""
 msgid "Drop"
 msgstr ""
 
+msgid "Drop c5-slave.bin in home or /boot."
+msgstr ""
+
 msgid "Dummy"
 msgstr ""
 
@@ -1970,10 +1987,40 @@ msgid ""
 "it."
 msgstr ""
 
+msgid "Firmware flashed."
+msgstr ""
+
+#, python-brace-format
+msgid "Firmware: {src}{ver}"
+msgstr ""
+
 msgid "First TTL"
 msgstr ""
 
 msgid "First socat address (e.g. TCP-LISTEN:4444,reuseaddr)"
+msgstr ""
+
+msgid "Flash"
+msgstr ""
+
+msgid "Flash failed:"
+msgstr ""
+
+msgid ""
+"Flashes the ESP32-C5 slave firmware over USB.\n"
+"\n"
+"Plug the C5 into the Cardputer's USB port, then press OK to flash the\n"
+"firmware that ships with this app. No PC or PlatformIO needed.\n"
+"\n"
+"During development you can also flash your own build: drop a file named\n"
+"c5-slave.bin in your home folder or /boot and it will be used instead.\n"
+"\n"
+"# Controls\n"
+"OK      Detect / Flash / Done\n"
+"ESC     Exit (disabled while flashing)\n"
+msgstr ""
+
+msgid "Flashing... do not unplug."
 msgstr ""
 
 msgid ""
@@ -2929,6 +2976,9 @@ msgstr ""
 msgid "No Dups"
 msgstr ""
 
+msgid "No ESP32-C5 detected."
+msgstr ""
+
 msgid "No Fail"
 msgstr ""
 
@@ -2984,6 +3034,9 @@ msgid "No device selected"
 msgstr ""
 
 msgid "No devices connected to this network yet"
+msgstr ""
+
+msgid "No firmware bundled."
 msgstr ""
 
 msgid "No frames captured"
@@ -3446,6 +3499,9 @@ msgstr ""
 msgid "Platform"
 msgstr ""
 
+msgid "Plug it into USB, then rescan."
+msgstr ""
+
 msgid "Point at the device,"
 msgstr ""
 
@@ -3505,6 +3561,9 @@ msgid "Present to a reader."
 msgstr ""
 
 msgid "Press OK to download the community payload library."
+msgstr ""
+
+msgid "Press OK to flash the C5."
 msgstr ""
 
 msgid "Press OK to scan."
@@ -4727,6 +4786,9 @@ msgstr ""
 msgid "That brand has no codes."
 msgstr ""
 
+msgid "The C5 is ready to use."
+msgstr ""
+
 msgid "The IR receiver may be off or not wired."
 msgstr ""
 
@@ -5210,6 +5272,9 @@ msgstr ""
 msgid "build, then reboots automatically."
 msgstr ""
 
+msgid "bundled"
+msgstr ""
+
 msgid "button name must not be empty"
 msgstr ""
 
@@ -5266,6 +5331,13 @@ msgstr ""
 
 #, python-brace-format
 msgid "error: {value}"
+msgstr ""
+
+#, python-brace-format
+msgid "esptool exit {code}"
+msgstr ""
+
+msgid "esptool is not installed on this device"
 msgstr ""
 
 msgid "firmware copied — reboot to activate"
@@ -5582,6 +5654,10 @@ msgstr ""
 
 #, python-brace-format
 msgid "{n}s left"
+msgstr ""
+
+#, python-brace-format
+msgid "{pct}%"
 msgstr ""
 
 #, python-brace-format

@@ -41,6 +41,25 @@ jobs:
           python3 -m venv .venv
           .venv/bin/pip install -e ".[dev]"
 
+      - name: Build + bundle C5 slave firmware
+        run: |
+          python3 -m pip install --upgrade platformio esptool
+          pio run -d firmware/c5-slave
+          BUILD_DIR="firmware/c5-slave/.pio/build/esp32-c5-devkitc-1"
+          mkdir -p flint/resources
+          OUT="$GITHUB_WORKSPACE/flint/resources/c5-slave.bin"
+          if [ -f "$BUILD_DIR/flash_args" ]; then
+            ( cd "$BUILD_DIR" && esptool --chip esp32c5 merge_bin -o "$OUT" "@flash_args" )
+          else
+            ( cd "$BUILD_DIR" && esptool --chip esp32c5 merge_bin -o "$OUT" \
+                --flash_mode dio --flash_freq 80m --flash_size 4MB \
+                0x2000 bootloader.bin 0x8000 partitions.bin \
+                0xe000 boot_app0.bin 0x10000 firmware.bin )
+          fi
+          grep -oE 'FW_VERSION = "[0-9]+"' firmware/c5-slave/src/main.cpp \
+            | grep -oE '[0-9]+' > flint/resources/c5-slave.version || true
+          ls -l "$OUT"
+
       - name: Build .deb
         run: |
           make deb DEB_VERSION=${{ env.VERSION }}
