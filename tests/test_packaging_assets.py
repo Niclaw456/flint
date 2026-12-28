@@ -47,3 +47,29 @@ def test_every_tools_data_file_is_covered_by_package_data():
         "[tool.setuptools.package-data] glob, so `pip install` drops them "
         "from the real package -- add a matching pattern:\n" + "\n".join(missing)
     )
+
+
+def test_flint_resources_covered_by_package_data():
+    """The bundled C5 firmware (flint/resources/c5-slave.bin) is a non-.py file
+    the on-device C5 Flasher reads from the installed package. Same gotcha as
+    above: if it isn't matched by a "flint" package-data glob, `pip install`
+    (which the .deb runs non-editable) silently drops it and the flasher shows
+    "No firmware bundled" on a real device even though the .bin is in the repo.
+    """
+    patterns = _package_data().get("flint", [])
+    res_dir = REPO_ROOT / "flint" / "resources"
+    missing = []
+    if res_dir.is_dir():
+        for f in sorted(res_dir.rglob("*")):
+            if not f.is_file() or f.suffix in (".py", ".pyc", ".md"):
+                continue
+            if "__pycache__" in f.parts:
+                continue
+            rel = f.relative_to(REPO_ROOT / "flint").as_posix()
+            if not any(fnmatch(rel, pat) for pat in patterns):
+                missing.append(f"flint: {rel} (declared patterns: {patterns})")
+    assert not missing, (
+        "flint/resources files not covered by [tool.setuptools.package-data] "
+        "'flint' globs -- pip drops them from the installed package:\n"
+        + "\n".join(missing)
+    )

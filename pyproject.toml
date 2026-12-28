@@ -1,6 +1,6 @@
 [project]
 name = "flint"
-version = "0.0.96"
+version = "0.0.97"
 description = "Security research firmware for the M5Stack CardputerZero"
 license = "GPL-3.0-or-later"
 requires-python = ">=3.11"
@@ -56,6 +56,8 @@ include = ["flint*", "tools*", "pixie*"]
     "web/codegotchi/*.tmpl",
     "web/codegotchi/*.sh.tmpl",
     "locale/*/LC_MESSAGES/*.mo",
+    "resources/*.bin",
+    "resources/*.version",
 ]
 "tools.ble" = ["shell_tools/*.yaml"]
 "tools.bluetooth" = ["*.yaml"]

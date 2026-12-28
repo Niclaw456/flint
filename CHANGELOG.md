@@ -6,6 +6,13 @@ See [docs/releasing.md](docs/releasing.md) for how to generate entries.
 
 ---
 
+## [0.0.97] - 2026-12-28
+
+### Fixed
+- **C5 Flasher now finds the bundled firmware.** In 0.0.96 the flasher reported "No firmware bundled" on a real device even though the firmware shipped in the package: the `.deb` installs the app with a non-editable `pip install`, which silently drops data files (like the firmware `.bin`) that aren't declared in packaging metadata. The bundled C5 firmware is now declared as package data (and the flasher also resolves it from the install directory as a fallback), so it's found on-device. A packaging test guards against this regressing.
+
+---
+
 ## [0.0.96] - 2026-12-28
 
 ### System

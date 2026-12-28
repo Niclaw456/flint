@@ -21,19 +21,35 @@ _PAD_X = 6
 _PCT_RE = re.compile(r"\((\d+)\s*%\)")
 
 
-def _resources_dir() -> str:
-    return os.path.join(os.path.dirname(flint.__file__), "resources")
+def _resource_dirs() -> "list[str]":
+    """Directories that may hold the bundled firmware, most reliable first.
+
+    The .deb pip-installs flint non-editable, so flint.__file__ points at the
+    venv site-packages copy (where pip does NOT place the .bin unless it's
+    declared package data). But dpkg always lays the verbatim source down at
+    <install_root>/flint/resources/, where <install_root> is this tool file's
+    own grandparent's parent (…/tools/system/c5_flasher.py -> …/). So derive the
+    path from __file__ first, then fall back to the flint package's resources."""
+    dirs: "list[str]" = []
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    dirs.append(os.path.join(root, "flint", "resources"))
+    try:
+        dirs.append(os.path.join(os.path.dirname(flint.__file__), "resources"))
+    except Exception:
+        pass
+    return dirs
 
 
 def _firmware_candidates() -> "list[tuple[str, str]]":
     """Where to look for the C5 firmware image, in priority order. The bundled
     one ships with the app (built by CI); the fallbacks let you flash a .bin you
     dropped on the device while developing."""
-    return [
-        (os.path.join(_resources_dir(), "c5-slave.bin"), tr("bundled")),
-        (os.path.expanduser("~/c5-slave.bin"), "~/c5-slave.bin"),
-        ("/boot/c5-slave.bin", "/boot"),
-    ]
+    out: "list[tuple[str, str]]" = []
+    for d in _resource_dirs():
+        out.append((os.path.join(d, "c5-slave.bin"), tr("bundled")))
+    out.append((os.path.expanduser("~/c5-slave.bin"), "~/c5-slave.bin"))
+    out.append(("/boot/c5-slave.bin", "/boot"))
+    return out
 
 
 def _resolve_firmware() -> "tuple[str | None, str | None]":
@@ -44,11 +60,15 @@ def _resolve_firmware() -> "tuple[str | None, str | None]":
 
 
 def _firmware_version() -> "str | None":
-    try:
-        with open(os.path.join(_resources_dir(), "c5-slave.version")) as fh:
-            return fh.read().strip() or None
-    except OSError:
-        return None
+    for d in _resource_dirs():
+        try:
+            with open(os.path.join(d, "c5-slave.version")) as fh:
+                v = fh.read().strip()
+                if v:
+                    return v
+        except OSError:
+            continue
+    return None
 
 
 def _esptool_available() -> bool:
