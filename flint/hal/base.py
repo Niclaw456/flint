@@ -429,6 +429,37 @@ class FlintHAL(ABC):
         so it can be mocked."""
         ...
 
+    # -- C5 Slave raw console (CardLab c5_slave firmware) ------------------
+    # The C5 Slave tool drives the CardLab c5_slave firmware directly with its
+    # own line protocol (PING / SCAN5 / SNIFF5 / DEAUTH5 <bssid> <ch> / BSPAM5
+    # <n> / ...). These four methods open one serial link (PING/PONG handshake,
+    # no SNIFF-1), send a command line, read back whatever the slave streams,
+    # and close — independent of the capture-oriented wifi_c5_connect() path.
+    @abstractmethod
+    def wifi_c5_console_open(self, link: str = "usb") -> bool:
+        """Open a raw link to the CardLab C5 slave (same PING/PONG handshake as
+        wifi_c5_ready). `link` is "usb" or "grove". Returns True if the slave
+        answered, False if no slave is present or the port is busy."""
+        ...
+
+    @abstractmethod
+    def wifi_c5_console_send(self, command: str) -> None:
+        """Send one CardLab command line (no trailing newline needed). No-op if
+        no console link is open."""
+        ...
+
+    @abstractmethod
+    def wifi_c5_console_read(self, timeout: float = 0.3) -> "list[str]":
+        """Return output lines streamed by the slave since the last read (up to
+        a cap), blocking at most `timeout` seconds for the first line. Empty
+        list if nothing arrived or no link is open."""
+        ...
+
+    @abstractmethod
+    def wifi_c5_console_close(self) -> None:
+        """Send STOP and close the console link. Idempotent."""
+        ...
+
     # Bluetooth
     @abstractmethod
     def bt_scan(self) -> list[dict]: ...

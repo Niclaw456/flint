@@ -45,6 +45,13 @@ class MockWifiHAL(WifiPort):
         self._c5_beacon_names: "list[str]" = []
         self._c5_flash_present: bool = True
         self._c5_link_mode: str = "usb"  # last link= passed to c5_connect()
+        # Mock CardLab c5_slave console (see c5_console_*): a simulated slave
+        # that answers the CardLab command set with its real line formats so
+        # the C5 Slave tool, the emulator and tests all see plausible output.
+        self._c5_console_open: bool = False
+        self._c5_console_out: "list[str]" = []
+        self._c5_console_stream: "str | None" = None  # active continuous mode
+        self._c5_console_bspam_left: int = 0  # SSID names still expected
 
     def scan(self) -> list[dict]:
         time.sleep(0.1)
@@ -361,3 +368,102 @@ class MockWifiHAL(WifiPort):
         # Pretend a C5 is plugged in and ready to flash, so the flasher UI and
         # its tests have something to detect.
         return ["/dev/ttyACM0"] if self._c5_flash_present else []
+
+    # -- C5 Slave raw console (simulated CardLab c5_slave) -----------------
+
+    def c5_console_open(self, link: str = "usb") -> bool:
+        self._c5_console_open = True
+        self._c5_console_out = []
+        self._c5_console_stream = None
+        self._c5_console_bspam_left = 0
+        return True
+
+    def c5_console_send(self, command: str) -> None:
+        if not self._c5_console_open:
+            return
+        cmd = command.strip()
+        out = self._c5_console_out
+        # Mid-BSPAM load: each line is an SSID name until the expected count.
+        if self._c5_console_bspam_left > 0 and cmd.upper() != "STOP":
+            self._c5_console_bspam_left -= 1
+            if self._c5_console_bspam_left == 0:
+                out.append("OK BSPAM GO 1")
+                self._c5_console_stream = "BSPAM"
+            return
+        head = cmd.split(" ", 1)[0].upper()
+        if head == "PING":
+            out.append("PONG")
+        elif head == "SCAN5":
+            out.append("AP AA:BB:CC:00:11:22 6 -45 MockNet-2G")
+            out.append("AP AA:BB:CC:00:11:23 36 -58 MockNet-5G")
+            out.append("AP DE:AD:BE:EF:00:01 149 -72 CoffeeShop")
+            out.append("END")
+        elif head == "SNIFF5":
+            out.append("OK SNIFF5")
+            self._c5_console_stream = "SNIFF5"
+        elif head == "RSSI5":
+            out.append("OK RSSI5")
+            self._c5_console_stream = "RSSI5"
+        elif head == "DEAUTH5":
+            out.append("OK DEAUTH AA:BB:CC:00:11:23")
+            self._c5_console_stream = "DEAUTH"
+        elif head == "KICK5":
+            out.append("OK KICK5 DE:AD:BE:EF:00:02")
+        elif head == "BADMSG5":
+            out.append("OK BADMSG5 DE:AD:BE:EF:00:02")
+        elif head == "KARMA5":
+            out.append("OK KARMA5")
+            self._c5_console_stream = "KARMA"
+        elif head == "CAP5":
+            out.append("OK CAP5")
+            self._c5_console_stream = "CAP"
+        elif head == "BSPAM5":
+            parts = cmd.split()
+            n = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 1
+            self._c5_console_bspam_left = max(1, n)
+            out.append("OK BSPAM READY")
+        elif head == "EAPOL5":
+            out.append("OK EAPOL5")
+        elif head == "PORTAL5":
+            out.append("OK PORTAL5 192.168.4.1 c")
+            self._c5_console_stream = "PORTAL"
+        elif head == "WEBUI5":
+            out.append("OK WEBUI5 flint-c5 192.168.4.1")
+            self._c5_console_stream = "WEBUI"
+        elif head == "JOIN5":
+            out.append("OK JOIN5 192.168.1.50")
+        elif head == "DHCPSTARVE5":
+            out.append("OK DHCPSTARVE5")
+            self._c5_console_stream = "DHCP"
+        elif head == "HOSTSCAN5":
+            out.append("OK HOSTSCAN5")
+            self._c5_console_stream = "HOSTSCAN"
+        elif head == "STOP":
+            self._c5_console_stream = None
+            self._c5_console_bspam_left = 0
+            out.append("OK STOP")
+        else:
+            out.append("ERR unknown")
+
+    def c5_console_read(self, timeout: float = 0.3) -> list[str]:
+        if not self._c5_console_open:
+            return []
+        # Emit one simulated streamed line per read for active continuous modes,
+        # so SNIFF5/RSSI5/etc. look alive in the emulator.
+        stream = self._c5_console_stream
+        if stream == "SNIFF5":
+            self._c5_console_out.append("DEV 11:22:33:44:55:66 -61 MockNet-2G")
+        elif stream == "RSSI5":
+            self._c5_console_out.append("RSSI -59")
+        elif stream == "DEAUTH":
+            self._c5_console_out.append("DEAUTH 128")
+        elif stream == "BSPAM":
+            self._c5_console_out.append("BSPAM 240")
+        out, self._c5_console_out = self._c5_console_out, []
+        return out
+
+    def c5_console_close(self) -> None:
+        self._c5_console_open = False
+        self._c5_console_out = []
+        self._c5_console_stream = None
+        self._c5_console_bspam_left = 0

@@ -148,6 +148,12 @@ class RealWifiHAL(WifiPort):
         # "grove") — c5_disconnect() needs this to know whether to also
         # power the Grove rail back down. Meaningless while self._c5 is None.
         self._c5_link_mode: str = "usb"
+        # Separate link used only by the C5 Slave tool's raw CardLab console
+        # (see c5_console_*). Kept apart from self._c5 (the capture link) so the
+        # two paths never share one handle; the single serial port still
+        # serializes them through _c5_lock.
+        self._c5_console: "C5Link | None" = None
+        self._c5_console_mode: str = "usb"
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -1237,6 +1243,61 @@ class RealWifiHAL(WifiPort):
             import glob
             ports = sorted(glob.glob("/dev/ttyACM*"))
         return ports
+
+    # -- C5 Slave raw console (CardLab c5_slave firmware) ------------------
+
+    def c5_console_open(self, link: str = "usb") -> bool:
+        with self._c5_lock:
+            if self._c5_console is not None:
+                return True
+            if link == "grove":
+                try:
+                    self._grove_enable()
+                    opened = C5Link.open(port=self._grove_port(), raw_console=True)
+                except FlintHWUnavailableError:
+                    self._grove_disable()
+                    return False
+            else:
+                try:
+                    opened = C5Link.open(raw_console=True)
+                except FlintHWUnavailableError:
+                    return False
+            self._c5_console = opened
+            self._c5_console_mode = link
+            return True
+
+    def c5_console_send(self, command: str) -> None:
+        # Snapshot the handle under the lock, write outside it: a write must not
+        # block an open/close, and the port-level serialization is the OS's job.
+        with self._c5_lock:
+            link = self._c5_console
+        if link is None:
+            return
+        link.console_write(command)
+
+    def c5_console_read(self, timeout: float = 0.3) -> list[str]:
+        with self._c5_lock:
+            link = self._c5_console
+        if link is None:
+            return []
+        return link.console_read(timeout=timeout)
+
+    def c5_console_close(self) -> None:
+        with self._c5_lock:
+            link = self._c5_console
+            self._c5_console = None
+            grove = getattr(self, "_c5_console_mode", "usb") == "grove"
+        if link is not None:
+            try:
+                link.console_write("STOP")
+            except Exception:
+                pass  # best-effort: the port may already be gone
+            link.close()
+        if grove:
+            try:
+                self._grove_disable()
+            except Exception:
+                pass
 
     def _c5_require_link(self) -> C5Link:
         with self._c5_lock:

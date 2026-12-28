@@ -46,8 +46,7 @@ jobs:
           python3 -m pip install --upgrade platformio esptool
           pio run -d firmware/c5-slave
           bash scripts/merge_c5_firmware.sh
-          grep -oE 'FW_VERSION = "[0-9]+"' firmware/c5-slave/src/main.cpp \
-            | grep -oE '[0-9]+' > flint/resources/c5-slave.version || true
+          echo "cardlab-v2" > flint/resources/c5-slave.version
 
       - name: Build .deb
         run: |

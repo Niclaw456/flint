@@ -115,6 +115,16 @@ class C5Link:
         # it never pollutes _replies. (See _is_beacon_heartbeat below.)
         self._beacon_lock = threading.Lock()
         self._beacon_count: "int | None" = None
+        # Raw-console mode (see open(raw_console=True)): used by the C5 Slave
+        # tool, which drives the CardLab c5_slave firmware with its own command
+        # set (SCAN5 / SNIFF5 / DEAUTH5 / ...). CardLab streams free-form result
+        # lines (NET ..., DEV ..., OK ..., ERR ..., CRED ...) that don't fit
+        # flint's PKT/heartbeat/one-reply routing, so in this mode the reader
+        # funnels EVERY decoded line into this one queue for the tool to drain
+        # and display verbatim. Handshake still runs with normal routing first
+        # (PING/PONG via _replies), then this flips on.
+        self._console_lines: "queue.Queue[str]" = queue.Queue(maxsize=4096)
+        self._raw_console = False
         self._stop = threading.Event()
         self._reader = threading.Thread(target=self._read_loop, daemon=True)
         self._reader.start()
@@ -122,7 +132,7 @@ class C5Link:
     # -- lifecycle --------------------------------------------------------
 
     @classmethod
-    def open(cls, port: "str | None" = None) -> "C5Link":
+    def open(cls, port: "str | None" = None, raw_console: bool = False) -> "C5Link":
         try:
             import serial  # pyserial
         except ImportError as exc:
@@ -148,6 +158,9 @@ class C5Link:
                 last_error = exc
                 link.close()
                 continue
+            # Handshake done with normal routing; from here the C5 Slave tool
+            # wants every line verbatim (see _console_lines).
+            link._raw_console = raw_console
             return link
 
         raise FlintHWUnavailableError(
@@ -307,6 +320,30 @@ class C5Link:
                 f"write to {self.port_name} failed: {exc}"
             ) from exc
 
+    # -- raw CardLab console ------------------------------------------------
+
+    def console_write(self, line: str) -> None:
+        """Send one CardLab command line (SCAN5, DEAUTH5 ..., STOP, ...). No
+        reply is waited for here — the firmware's answer and any streamed
+        result lines arrive asynchronously and are read with console_read()."""
+        self._write_line(line)
+
+    def console_read(self, timeout: float = 0.3, max_lines: int = 300) -> "list[str]":
+        """Return up to `max_lines` output lines from the CardLab slave. Blocks
+        up to `timeout` seconds for the first line, then drains whatever else
+        has already arrived without blocking. Empty list if nothing came."""
+        out: "list[str]" = []
+        try:
+            out.append(self._console_lines.get(timeout=timeout))
+        except queue.Empty:
+            return out
+        while len(out) < max_lines:
+            try:
+                out.append(self._console_lines.get_nowait())
+            except queue.Empty:
+                break
+        return out
+
     # -- internals --------------------------------------------------------
 
     def _read_loop(self) -> None:
@@ -323,6 +360,19 @@ class C5Link:
                 raw_line, buf = buf.split(b"\n", 1)
                 line = raw_line.decode("ascii", errors="replace").strip("\r").strip()
                 if not line:
+                    continue
+                if self._raw_console:
+                    # CardLab console mode: every line goes to the tool verbatim
+                    # (results, OK/ERR, CRED, heartbeats — all of it). Drop the
+                    # oldest on overflow so a flood never blocks the reader.
+                    try:
+                        self._console_lines.put_nowait(line)
+                    except queue.Full:
+                        try:
+                            self._console_lines.get_nowait()
+                            self._console_lines.put_nowait(line)
+                        except queue.Empty:
+                            pass
                     continue
                 if line.startswith("PKT "):
                     pkt = _parse_pkt_line(line)

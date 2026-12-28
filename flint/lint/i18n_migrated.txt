@@ -121,3 +121,4 @@ tools/ble/shell_tools/gatttool.py
 tools/ble/shell_tools/ubertooth.py
 tools/bluetooth/ble_scan.py
 tools/system/c5_flasher.py
+tools/wifi/c5_slave.py

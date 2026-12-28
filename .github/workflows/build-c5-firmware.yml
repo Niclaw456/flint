@@ -45,8 +45,10 @@ jobs:
 
       - name: Record firmware version
         run: |
-          grep -oE 'FW_VERSION = "[0-9]+"' firmware/c5-slave/src/main.cpp \
-            | grep -oE '[0-9]+' > flint/resources/c5-slave.version || true
+          # CardLab's c5_slave firmware has no numeric FW_VERSION line; it is
+          # the proven CardLab-v2 slave built with the XIAO native-USB flags.
+          # Pin a readable marker so the flasher can show what it bundles.
+          echo "cardlab-v2" > flint/resources/c5-slave.version
           cat flint/resources/c5-slave.version || true
 
       - name: Upload firmware artifact
