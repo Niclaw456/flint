@@ -39,24 +39,7 @@ jobs:
         run: pio run -d firmware/c5-slave
 
       - name: Merge into a single flashable image
-        run: |
-          set -e
-          BUILD_DIR="firmware/c5-slave/.pio/build/esp32-c5-devkitc-1"
-          mkdir -p flint/resources
-          OUT="$GITHUB_WORKSPACE/flint/resources/c5-slave.bin"
-          if [ -f "$BUILD_DIR/flash_args" ]; then
-            # Preferred: use the exact offsets PlatformIO computed for this board.
-            ( cd "$BUILD_DIR" && esptool --chip esp32c5 merge_bin -o "$OUT" "@flash_args" )
-          else
-            # Fallback: arduino-esp32 default layout for the C5 family.
-            ( cd "$BUILD_DIR" && esptool --chip esp32c5 merge_bin -o "$OUT" \
-                --flash_mode dio --flash_freq 80m --flash_size 4MB \
-                0x2000 bootloader.bin \
-                0x8000 partitions.bin \
-                0xe000 boot_app0.bin \
-                0x10000 firmware.bin )
-          fi
-          ls -l "$OUT"
+        run: bash scripts/merge_c5_firmware.sh
 
       - name: Record firmware version
         run: |
