@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flint VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-28 12:15+0800\n"
+"POT-Creation-Date: 2026-12-28 13:32+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -733,6 +733,9 @@ msgstr ""
 msgid "Back"
 msgstr ""
 
+msgid "Bad Msg"
+msgstr ""
+
 msgid "Bad RAW_Data values."
 msgstr ""
 
@@ -864,6 +867,12 @@ msgid "C5 FLASHER"
 msgstr ""
 
 msgid "C5 Flasher"
+msgstr ""
+
+msgid "C5 SLAVE"
+msgstr ""
+
+msgid "C5 Slave"
 msgstr ""
 
 #, python-brace-format
@@ -1449,6 +1458,9 @@ msgstr ""
 msgid "DETAILS"
 msgstr ""
 
+msgid "DHCP Starve"
+msgstr ""
+
 msgid "DNS SPOOF ●"
 msgstr ""
 
@@ -1661,6 +1673,18 @@ msgstr ""
 msgid "Downloading..."
 msgstr ""
 
+msgid ""
+"Drives the CardLab c5_slave firmware on the ESP32-C5.\n"
+"\n"
+"Pick a capability. Recon tools run right away; attack tools scan first so"
+" you can choose a target network.\n"
+"\n"
+"# Controls\n"
+"OK   Select / pick\n"
+"ESC  Stop / back\n"
+"UP/DOWN  Move\n"
+msgstr ""
+
 msgid "Drop"
 msgstr ""
 
@@ -1716,6 +1740,12 @@ msgid "ENC"
 msgstr ""
 
 msgid "ERR"
+msgstr ""
+
+msgid "ERR: no C5 slave detected"
+msgstr ""
+
+msgid "ERR: slave did not accept beacon spam"
 msgstr ""
 
 #, python-brace-format
@@ -2201,6 +2231,9 @@ msgstr ""
 msgid "Handshake"
 msgstr ""
 
+msgid "Handshake Cap"
+msgstr ""
+
 msgid "Handshake Capture"
 msgstr ""
 
@@ -2240,6 +2273,9 @@ msgid "Hopping · {freq:.2f} MHz"
 msgstr ""
 
 msgid "Host"
+msgstr ""
+
+msgid "Host Scan"
 msgstr ""
 
 msgid "Host or CIDR range to scan (e.g. 192.168.1.0/24)"
@@ -2425,6 +2461,9 @@ msgstr ""
 msgid "Join"
 msgstr ""
 
+msgid "Join Network"
+msgstr ""
+
 msgid "KARMA ATTACK"
 msgstr ""
 
@@ -2455,6 +2494,9 @@ msgid "KEY FOUND!"
 msgstr ""
 
 msgid "KIND"
+msgstr ""
+
+msgid "Karma"
 msgstr ""
 
 msgid "Karma Attack"
@@ -2504,6 +2546,9 @@ msgstr ""
 
 #, python-brace-format
 msgid "Keys: {value_0}  Time: {value_1}"
+msgstr ""
+
+msgid "Kick Clients"
 msgstr ""
 
 msgid "Kismet"
@@ -2966,6 +3011,9 @@ msgid "No .cap files found"
 msgstr ""
 
 msgid "No APs. Press TAB to scan."
+msgstr ""
+
+msgid "No C5 slave detected"
 msgstr ""
 
 msgid "No Colors"
@@ -3464,6 +3512,9 @@ msgstr ""
 msgid "Pick another brand or a region,"
 msgstr ""
 
+msgid "Pick target"
+msgstr ""
+
 msgid "Ping"
 msgstr ""
 
@@ -3738,6 +3789,9 @@ msgid "ROLE"
 msgstr ""
 
 msgid "RSSI"
+msgstr ""
+
+msgid "RSSI Meter"
 msgstr ""
 
 #, python-brace-format
@@ -4203,6 +4257,9 @@ msgstr ""
 msgid "Scan"
 msgstr ""
 
+msgid "Scan APs"
+msgstr ""
+
 msgid "Scan Only"
 msgstr ""
 
@@ -4210,6 +4267,9 @@ msgid "Scan any tag"
 msgstr ""
 
 msgid "Scan failed"
+msgstr ""
+
+msgid "Scanning for networks..."
 msgstr ""
 
 msgid "Scanning for threats..."
@@ -4468,6 +4528,9 @@ msgid "Smart home, alarms"
 msgstr ""
 
 msgid "Snake"
+msgstr ""
+
+msgid "Sniff Devices"
 msgstr ""
 
 msgid "Sniff duration in seconds (0=forever)"
@@ -5160,6 +5223,9 @@ msgid "Wavemon"
 msgstr ""
 
 msgid "Web Server"
+msgstr ""
+
+msgid "Web UI"
 msgstr ""
 
 msgid "Wget"
